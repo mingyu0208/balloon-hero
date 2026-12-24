@@ -7,19 +7,34 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="물풍선 히어로">
+<link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon.png">
 <link rel="icon" href="icon.png">
 <title>물풍선 히어로</title>
 <style>
   * { margin: 0; box-sizing: border-box; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
   html, body { position: fixed; inset: 0; overflow: hidden; background: #070d20; color: #fff; font-family: system-ui, sans-serif; touch-action: none; }
-  #game { position: absolute; inset: 0; padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+  #game { position: absolute; inset: 0; }
+  /* 노치 여백을 재는 칸. 게임 화면은 끝까지 채우고 버튼만 안쪽으로 넣는다 */
+  #inset { position: absolute; visibility: hidden; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
   canvas { display: block; width: 100%; height: 100%; outline: none; touch-action: none; }
   .cover { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; padding: 24px; text-align: center; background: #070d20; }
   .cover img { width: 112px; height: 112px; border-radius: 26px; }
   .track { width: min(280px, 70vw); height: 12px; border-radius: 6px; background: #ffffff26; overflow: hidden; }
   .track div { width: 0; height: 100%; border-radius: 6px; background: #66dbff; }
   #turn { display: none; font-size: 22px; line-height: 1.5; }
+  button { font: inherit; color: #fff; border: 0; cursor: pointer; touch-action: manipulation; }
+  #full { display: none; position: absolute; right: calc(16px + env(safe-area-inset-right)); bottom: calc(14px + env(safe-area-inset-bottom)); height: 46px; padding: 0 18px 0 14px; align-items: center; gap: 8px; border-radius: 23px; background: #1a6bff; font-size: 16px; font-weight: 700; }
+  body[data-page="menu"] #full.on { display: flex; }
+  svg { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  #guide { display: none; position: absolute; inset: 0; align-items: center; justify-content: center; background: #02040cb8; }
+  #guide.on { display: flex; }
+  #guide > div { width: min(520px, 92vw); max-height: 94%; overflow: auto; padding: 12px 24px 14px; border-radius: 22px; background: #0c1a38; font-size: 16px; line-height: 1.45; }
+  #guide b { display: block; margin-bottom: 4px; font-size: 19px; color: #66dbff; }
+  #guide li { display: flex; align-items: center; gap: 12px; padding: 4px 0; list-style: none; }
+  #guide ul { padding: 0; }
+  #guide p { margin: 4px 0 10px; font-size: 13px; color: #ffffffb8; }
+  #guide button { width: 100%; height: 44px; border-radius: 22px; background: #1a6bff; font-weight: 700; }
   @media (orientation: portrait) and (pointer: coarse) { #turn { display: flex; } }
 </style>
 </head>
@@ -30,12 +45,50 @@
   <div id="message">물풍선 히어로 불러오는 중</div>
   <div class="track"><div id="bar"></div></div>
 </div>
+<div id="inset"></div>
+<button id="full"><svg width="22" height="22" viewBox="0 0 24 24"><path d="M9 3H3v6M15 3h6v6M9 21H3v-6M15 21h6v-6"/></svg>전체 화면</button>
+<div id="guide" role="dialog"><div>
+  <b>주소창 없이 전체 화면으로 하기</b>
+  <ul>
+    <li><svg width="28" height="28" viewBox="0 0 24 24"><path d="M12 15V3M8 7l4-4 4 4M7 11H5v10h14V11h-2"/></svg><span>사파리의 공유 버튼을 누르세요</span></li>
+    <li><svg width="28" height="28" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M12 8v8M8 12h8"/></svg><span>목록을 내려 ‘홈 화면에 추가’를 누르세요</span></li>
+    <li><img src="icon.png" width="28" height="28" style="border-radius:7px" alt=""><span>홈 화면에 생긴 물풍선 히어로를 누르세요</span></li>
+  </ul>
+  <p>아이폰 사파리에서는 이 방법으로만 주소창이 사라져요.</p>
+  <button id="ok">알겠어요</button>
+</div></div>
 <div id="turn" class="cover"><img src="icon.png" alt=""><div>휴대폰을 가로로 돌려 주세요</div></div>
 <script src="Build/Web.loader.js"></script>
 <script>
   const byId = id => document.getElementById(id);
   document.addEventListener("contextmenu", e => e.preventDefault());
   document.addEventListener("gesturestart", e => e.preventDefault());
+  // 전체 화면: 되는 기기는 바로 켜고, 아이폰은 홈 화면에 추가하는 방법을 알려 준다
+  const page = document.documentElement;
+  const enter = page.requestFullscreen || page.webkitRequestFullscreen;
+  const isFull = () => document.fullscreenElement || document.webkitFullscreenElement || navigator.standalone
+    || matchMedia("(display-mode: fullscreen), (display-mode: standalone)").matches;
+  const showGuide = on => byId("guide").classList.toggle("on", on);
+  const refresh = () => byId("full").classList.toggle("on", !isFull());
+  byId("full").onclick = async () => {
+    if (!enter || /iPhone|iPod/.test(navigator.userAgent)) return showGuide(true);
+    try {
+      await enter.call(page);
+      await screen.orientation?.lock?.("landscape").catch(() => {});
+    } catch (e) { console.warn("전체 화면을 켜지 못함", e); }
+  };
+  byId("ok").onclick = () => showGuide(false);
+  // 게임이 제목이나 멈춤 화면일 때만 버튼을 보여 준다(Page.jslib가 부른다)
+  window.showPage = menu => { document.body.dataset.page = menu ? "menu" : "play"; if (!menu) showGuide(false); };
+  const sendInsets = () => {
+    if (!window.unity) return;
+    const s = getComputedStyle(byId("inset")), w = innerWidth, h = innerHeight, n = v => parseFloat(v) || 0;
+    unity.SendMessage("UI", "SetInsets", [n(s.paddingLeft) / w, n(s.paddingBottom) / h, n(s.paddingRight) / w, n(s.paddingTop) / h].join(" "));
+  };
+  for (const e of ["resize", "orientationchange", "fullscreenchange", "webkitfullscreenchange"])
+    addEventListener(e, () => { refresh(); sendInsets(); setTimeout(sendInsets, 400); });
+  refresh();
+
   createUnityInstance(byId("canvas"), {
     dataUrl: "Build/Web.data.unityweb",
     frameworkUrl: "Build/Web.framework.js.unityweb",
@@ -47,7 +100,7 @@
     // 화면이 너무 촘촘한 폰에서 느려지지 않게 한다
     devicePixelRatio: Math.min(window.devicePixelRatio || 1, 2)
   }, p => byId("bar").style.width = 100 * p + "%")
-    .then(unity => { window.unity = unity; byId("loading").remove(); })
+    .then(unity => { window.unity = unity; sendInsets(); byId("loading").remove(); })
     .catch(e => byId("message").textContent = "게임을 불러오지 못했어요. 새로고침해 주세요. (" + e + ")");
 </script>
 </body>
