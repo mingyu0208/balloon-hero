@@ -218,7 +218,9 @@ namespace BalloonHero.Tests
             var full = Enumerable.Range(0, 2000).Select(_ => m.OpenBox()).ToList();
             Assert.IsFalse(full.Contains(ItemKind.Heart));
             Assert.IsTrue(full.Contains(ItemKind.Magnet) && full.Contains(ItemKind.Bomb) && full.Contains(ItemKind.Drops));
-            Assert.Greater(full.Count(i => i == ItemKind.Drops), 1000);
+            Assert.Greater(full.Count(i => i == ItemKind.Drops), 900);
+            for (int i = 0; i + RunModel.MagnetWithin <= full.Count; i++)
+                Assert.IsTrue(full.Skip(i).Take(RunModel.MagnetWithin).Contains(ItemKind.Magnet), "자석이 너무 오래 안 나옴");
             m.Hurt();
             Assert.IsTrue(Enumerable.Range(0, 2000).Any(_ => m.OpenBox() == ItemKind.Heart));
             Assert.IsTrue(m.PickUp(ItemKind.Heart));

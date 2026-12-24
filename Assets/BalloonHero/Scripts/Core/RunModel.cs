@@ -230,11 +230,16 @@ namespace BalloonHero
         public ItemKind OpenBox()
         {
             double r = random.NextDouble();
-            if (r < 0.15) return ItemKind.Magnet;
-            if (r < 0.28) return ItemKind.Bomb;
-            if (r < 0.46 && Lives < MaxLives) return ItemKind.Heart;
+            if (r < 0.22 || dryBoxes >= MagnetWithin - 1) { dryBoxes = 0; return ItemKind.Magnet; }
+            dryBoxes++;
+            if (r < 0.35) return ItemKind.Bomb;
+            if (r < 0.53 && Lives < MaxLives) return ItemKind.Heart;
             return ItemKind.Drops;
         }
+
+        /// <summary>운이 나빠도 이만큼 상자를 열면 자석이 한 번은 나온다.</summary>
+        public const int MagnetWithin = 5;
+        int dryBoxes;
 
         /// <summary>폭탄이나 하트를 주웠다. 가득 차 있으면 점수로 바꾸고 false.</summary>
         public bool PickUp(ItemKind item)
