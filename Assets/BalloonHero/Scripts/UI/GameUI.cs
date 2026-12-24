@@ -31,6 +31,14 @@ namespace BalloonHero
         float shownScore, shownXp;
         bool record;
         Rect safe;
+        Vector4 insets;     // 웹 페이지가 알려 준 노치 여백(왼쪽, 아래, 오른쪽, 위 비율)
+        Vector2Int size;
+
+#if UNITY_WEBGL && !UNITY_EDITOR
+        [System.Runtime.InteropServices.DllImport("__Internal")] static extern void ShowPage(int menu);
+#else
+        static void ShowPage(int menu) { }
+#endif
 
         public void Init(GameManager manager, GameAudio audio, Camera camera)
         {
@@ -121,8 +129,7 @@ namespace BalloonHero
         RectTransform Dialog(string name, float height, out RectTransform card)
         {
             var r = UiFactory.Stretch(name, root);
-            var dim = r.gameObject.AddComponent<Image>();
-            dim.color = new Color(0.01f, 0.02f, 0.06f, 0.6f);
+            UiFactory.Shade(r, new Color(0.01f, 0.02f, 0.06f, 0.6f));
             card = UiFactory.Rect("Card", r, Mid, Vector2.zero, new Vector2(520f, height));
             UiFactory.Panel(card, UiFactory.Navy, true);
             return r;
@@ -167,6 +174,7 @@ namespace BalloonHero
 
         public void Show(RunState s)
         {
+            ShowPage(s == RunState.Title || s == RunState.Paused ? 1 : 0);
             if (showRoutine != null) StopCoroutine(showRoutine);
             hud.gameObject.SetActive(s == RunState.Playing || s == RunState.Paused || s == RunState.Picking);
             title.gameObject.SetActive(s == RunState.Title);
@@ -335,7 +343,7 @@ namespace BalloonHero
         {
             if (!GameInput.TouchMode || pad.gameObject.activeSelf) return;
             pad.gameObject.SetActive(true);
-            scaler.referenceResolution = new Vector2(1120f, 630f);
+            FitHeight();
             skillBar.PlaceBetweenPads();
             prompt.text = "왼쪽 화면을 밀어 이동   ·   오른쪽 화면을 밀어 시점   ·   물풍선은 저절로 던져요";
             picker.SetHint("스킬을 하나 골라 누르세요");
@@ -344,10 +352,36 @@ namespace BalloonHero
         /// <summary>노치가 있는 휴대폰에서 HUD가 가려지지 않게 한다.</summary>
         void ApplySafeArea()
         {
-            if (Screen.safeArea == safe || Screen.width <= 0 || Screen.height <= 0) return;
+            var now = new Vector2Int(Screen.width, Screen.height);
+            if (Screen.safeArea == safe && now == size || now.x <= 0 || now.y <= 0) return;
             safe = Screen.safeArea;
-            root.anchorMin = new Vector2(safe.xMin / Screen.width, safe.yMin / Screen.height);
-            root.anchorMax = new Vector2(safe.xMax / Screen.width, safe.yMax / Screen.height);
+            size = now;
+            root.anchorMin = new Vector2(safe.xMin / now.x + insets.x, safe.yMin / now.y + insets.y);
+            root.anchorMax = new Vector2(safe.xMax / now.x - insets.z, safe.yMax / now.y - insets.w);
+            FitHeight();
+        }
+
+        /// <summary>주소창 때문에 화면이 납작해도 멈춤 창과 카드가 잘리지 않게 줄인다.</summary>
+        void FitHeight()
+        {
+            const float Need = 590f;
+            var r = GameInput.TouchMode ? new Vector2(1120f, 630f) : new Vector2(1280f, 720f);
+            float inside = root.anchorMax.y - root.anchorMin.y;
+            float height = Screen.height / Mathf.Sqrt(Screen.width / r.x * Screen.height / r.y) * inside;
+            bool flat = height < Need;
+            scaler.matchWidthOrHeight = flat ? 1f : 0.5f;
+            scaler.referenceResolution = flat ? new Vector2(r.x, Need / inside) : r;
+        }
+
+        /// <summary>웹 페이지가 부른다. 화면은 끝까지 채우고 글자와 버튼만 노치 안쪽으로 넣는다.</summary>
+        public void SetInsets(string text)
+        {
+            var p = text.Split(' ');
+            var v = new Vector4();
+            for (int i = 0; i < 4 && i < p.Length; i++)
+                if (float.TryParse(p[i], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float f)) v[i] = Mathf.Clamp(f, 0f, 0.2f);
+            insets = v;
+            size = default;     // 다음 프레임에 다시 맞춘다
         }
     }
 }

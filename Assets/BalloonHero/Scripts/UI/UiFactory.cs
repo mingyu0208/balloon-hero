@@ -83,6 +83,14 @@ namespace BalloonHero
             return r;
         }
 
+        /// <summary>창 뒤를 어둡게 덮는다. 노치 옆 여백까지 덮도록 부모보다 크게 깐다.</summary>
+        public static void Shade(Transform parent, Color c)
+        {
+            var r = Stretch("Shade", parent);
+            r.sizeDelta = Vector2.one * 1200f;
+            r.gameObject.AddComponent<Image>().color = c;
+        }
+
         public static Image Panel(RectTransform r, Color c, bool raycast = false)
         {
             var i = r.gameObject.AddComponent<Image>();

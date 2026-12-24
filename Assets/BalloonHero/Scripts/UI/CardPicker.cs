@@ -23,8 +23,7 @@ namespace BalloonHero
         public void Init(RunModel m, Action<int> choose)
         {
             model = m;
-            var dim = gameObject.AddComponent<Image>();
-            dim.color = new Color(0.01f, 0.02f, 0.06f, 0.62f);
+            UiFactory.Shade(transform, new Color(0.01f, 0.02f, 0.06f, 0.62f));
             group = gameObject.AddComponent<CanvasGroup>();
             content = UiFactory.Rect("Content", transform, Mid, new Vector2(0f, 20f), new Vector2(860f, 520f));
             head = UiFactory.Label(UiFactory.Rect("Head", content, Top, Vector2.zero, new Vector2(800f, 60f)), "", 50, UiFactory.Cyan);

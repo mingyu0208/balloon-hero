@@ -1,0 +1,12 @@
+{
+  "name": "물풍선 히어로",
+  "short_name": "물풍선 히어로",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#070d20",
+  "theme_color": "#070d20",
+  "icons": [{ "src": "icon.png", "sizes": "any", "type": "image/png" }]
+}
