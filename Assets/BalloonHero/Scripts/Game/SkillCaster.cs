@@ -1,15 +1,16 @@
 using System;
+using Random = UnityEngine.Random;
 using System.Collections.Generic;
 using UnityEngine;
 
 namespace BalloonHero
 {
     /// <summary>고른 스킬을 시간에 맞춰 저절로 쓴다. 수치는 Skills에서 가져온다.</summary>
-    public sealed class SkillCaster : MonoBehaviour
+    public sealed partial class SkillCaster : MonoBehaviour
     {
-        const float OrbitRange = 2.3f, OrbitSize = 0.3f, OrbitAgain = 0.5f, WaveSpeed = 9f, Sight = 13f;
+        const float OrbitRange = 2.3f, OrbitSize = 0.3f, OrbitAgain = 0.5f, WaveSpeed = 8f, WaveFall = 0.5f, Sight = 13f;
 
-        sealed class Wave { public Transform T; public float Size, Radius; public int Id; }
+        sealed class Wave { public Transform T; public Renderer Water, Foam; public float Size, Tall, Radius, Fall, Seed; public int Id, Power; }
 
         readonly float[] left = new float[Skills.All.Length];
         readonly List<Transform> orbs = new List<Transform>();
@@ -19,18 +20,24 @@ namespace BalloonHero
         Arena arena;
         Hero hero;
         CameraRig rig;
-        Transform bubble, ring;
+        SplashFx fx;
+        Transform bubble, spikes;
+        MeshRenderer frost, aura;
         float angle, ringAge = 9f;
-        int waveId;
+        Vector3 frostAt;
+        int waveId, moreWaves;
+        float nextWave, nextStep;
 
         /// <summary>스킬이 발동했다(소리와 아이콘 연출용).</summary>
         public event Action<SkillId> Cast;
 
-        public void Init(RunModel m, Arena a, Hero h, CameraRig camera)
+        public void Init(RunModel m, Arena a, Hero h, CameraRig camera, SplashFx splash)
         {
-            model = m; arena = a; hero = h; rig = camera;
-            bubble = Parts.Dot(transform, new Color(0.45f, 0.88f, 1f, 0.26f), 1f, 0.12f).transform;
-            ring = Parts.Dot(transform, new Color(0.75f, 0.95f, 1f, 0.5f), 1f, 0.9f).transform;
+            model = m; arena = a; hero = h; rig = camera; fx = splash;
+            bubble = Parts.Add(transform, MeshFactory.Sphere, Surf.Bubble, Vector3.zero, Vector3.one).transform;
+            frost = Surf.Puddle(transform, 1f);
+            aura = Surf.Puddle(transform, 1f);
+            spikes = Parts.Solid(transform, IceSpikes(), Color.white, Vector3.zero, Vector3.one, default, 0.25f).transform;
             Hide();
         }
 
@@ -41,6 +48,8 @@ namespace BalloonHero
             waves.Clear();
             for (int i = 0; i < left.Length; i++) left[i] = 0.5f + 0.2f * i;
             ringAge = 9f;
+            moreWaves = 0;
+            ClearZones();
             Hide();
         }
 
@@ -48,7 +57,9 @@ namespace BalloonHero
         {
             foreach (var o in orbs) o.gameObject.SetActive(false);
             bubble.gameObject.SetActive(false);
-            ring.gameObject.SetActive(false);
+            aura.gameObject.SetActive(false);
+            frost.gameObject.SetActive(false);
+            spikes.gameObject.SetActive(false);
         }
 
         /// <summary>쿨타임이 돌았고 가까이에 악당이 있으면 true.</summary>
@@ -74,8 +85,9 @@ namespace BalloonHero
                 int n = Skills.HomingCount(lv);
                 for (int i = 0; i < n; i++)
                 {
-                    Vector3 v = Quaternion.Euler(0f, UnityEngine.Random.Range(0f, 360f), 0f) * new Vector3(0f, 6f, 5f);
-                    arena.ThrowHoming(hero.Position + Vector3.up * 0.9f, v, seen[i % seen.Count], damage, splash);
+                    Vector3 v = Quaternion.Euler(0f, Random.Range(0f, 360f), 0f) * new Vector3(0f, 6f, 5f);
+                    var b = arena.ThrowHoming(hero.Position + Vector3.up * 0.9f, v, seen[i % seen.Count], damage, splash);
+                    if (Skills.Awake(lv)) b.ToDragon(Skills.DragonHits);
                 }
             }
 
@@ -89,26 +101,94 @@ namespace BalloonHero
                     var v = seen[i * 3 % seen.Count];
                     Vector3 p = v.Position + v.Velocity * 0.6f;
                     float height = 10f + i;
-                    arena.Drop(new Vector3(p.x + 2f, p.y + height, p.z), new Vector3(-2f / height, -1f, 0f) * 12f, damage * 2, splash + 0.9f, 2.2f);
+                    bool star = Skills.Awake(lv);
+                    var b = arena.Drop(new Vector3(p.x + 2f, p.y + height, p.z), new Vector3(-2f / height, -1f, 0f) * 12f, damage * (star ? 3 : 2), splash + (star ? 1.6f : 0.9f), star ? 3.6f : 2.2f);
+                    if (star) b.Gild();
                 }
             }
 
             lv = model.LevelOf(SkillId.Freeze);
-            if (Ready(SkillId.Freeze, Skills.FreezeEvery(lv), 8f, dt)) { arena.Freeze(Skills.FreezeSeconds(lv)); ringAge = 0f; }
+            if (Ready(SkillId.Freeze, Skills.FreezeEvery(lv), 8f, dt)) 
+            {
+                arena.Freeze(Skills.FreezeSeconds(lv));
+                ringAge = 0f;
+                frostAt = new Vector3(hero.Position.x, 0f, hero.Position.z);
+                fx.Burst(hero.Position, 2.5f, new Color(0.85f, 0.96f, 1f), 40, 5f);
+                if (Skills.Awake(lv)) arena.HitCircle(hero.Position, 9f, damage * 3, false);
+            }
             lv = model.LevelOf(SkillId.Wave);
-            if (Ready(SkillId.Wave, Skills.WaveEvery(lv), Skills.WaveSize(lv), dt)) StartWave(Skills.WaveSize(lv));
+            if (Ready(SkillId.Wave, Skills.WaveEvery(lv), Mathf.Min(8.6f, Skills.WaveSize(lv)), dt)) { moreWaves = Skills.Awake(lv) ? 3 : 1; nextWave = 0f; }
+            nextWave -= dt;
+            if (moreWaves > 0 && nextWave <= 0f)
+            {
+                moreWaves--;
+                nextWave = 0.42f;
+                StartWave(hero.Position, Skills.WaveSize(lv), Skills.Awake(lv) ? 2.5f : 1.45f);
+            }
+            // 물길 질주: 달린 자리에서 물이 솟는다
+            nextStep -= dt;
+            if (Skills.Awake(model.LevelOf(SkillId.Boots)) && nextStep <= 0f && hero.Velocity.sqrMagnitude > 4f) { nextStep = 0.28f; StartWave(hero.Position - hero.Velocity * 0.12f, 1.7f, 0.9f); }
+
 
             StepOrbit(model.LevelOf(SkillId.Orbit), damage, dt);
-            StepWaves(damage, dt);
+            CastChapterSkills(damage, dt);
+            if (model.State == RunState.Playing) StepZones(dt);
+            if (model.State == RunState.Playing) StepWaves(damage, dt);
             if (model.State != RunState.Playing) { Hide(); return; }
 
             bubble.gameObject.SetActive(model.ShieldUp && !rig.FirstPerson);
-            bubble.SetPositionAndRotation(hero.Position, rig.Rotation);
-            bubble.localScale = Vector3.one * (2.2f + 0.05f * Mathf.Sin(Time.time * 4f));
+            bubble.position = hero.Position + Vector3.up * 0.05f;
+            bubble.localScale = Vector3.one * (1.18f + 0.03f * Mathf.Sin(Time.time * 4f));
             ringAge += dt;
-            ring.gameObject.SetActive(ringAge < 0.5f);
-            ring.SetPositionAndRotation(new Vector3(hero.Position.x, 0.06f, hero.Position.z), Quaternion.Euler(90f, 0f, 0f));
-            ring.localScale = Vector3.one * ringAge * 60f;
+            StepFrost();
+            StepAura();
+        }
+
+        /// <summary>땅에서 솟는 얼음 가시 고리.</summary>
+        static Mesh IceSpikes()
+        {
+            var k = new Kit();
+            var r = new System.Random(7);
+            for (int ring = 0; ring < 3; ring++)
+                for (int i = 0; i < 12 + ring * 8; i++)
+                {
+                    float a = (i + (float)r.NextDouble() * 0.6f) * Mathf.PI * 2f / (12 + ring * 8), far = 1.7f + ring * 1.55f + (float)r.NextDouble() * 0.5f, h = 0.55f + 0.75f * (float)r.NextDouble();
+                    var foot = new Vector3(Mathf.Cos(a) * far, -0.1f, Mathf.Sin(a) * far);
+                    var lean = new Vector3(Mathf.Sin(a) * 24f, 0f, -Mathf.Cos(a) * 24f);
+                    Color c = Color.Lerp(new Color(0.42f, 0.80f, 1f), new Color(0.85f, 0.97f, 1f), (float)r.NextDouble());
+                    k.Post(foot, h * 0.16f, h * 0.19f, h * 0.45f, c, 5, lean);
+                    k.Post(foot + Quaternion.Euler(lean) * Vector3.up * h * 0.45f, h * 0.19f, 0f, h * 0.75f, Color.Lerp(c, Color.white, 0.4f), 5, lean);
+                }
+            return k.Bake("Ice Spikes");
+        }
+
+        /// <summary>각성한 스킬이 있으면 발밑에 물의 기운이 돈다. 많을수록 넓고 진하다.</summary>
+        void StepAura()
+        {
+            int n = 0;
+            foreach (var id in model.Owned) if (Skills.Awake(model.LevelOf(id))) n++;
+            aura.gameObject.SetActive(n > 0);
+            if (n == 0) return;
+            aura.transform.SetPositionAndRotation(new Vector3(hero.Position.x, 0.045f, hero.Position.z), Quaternion.Euler(90f, Time.time * 40f, 0f));
+            aura.transform.localScale = Vector3.one * (3f + 0.5f * n);
+            Surf.SetPuddle(aura, Color.Lerp(new Color(0.25f, 0.80f, 1f, 0.75f), new Color(1f, 0.78f, 0.25f, 0.85f), 0.5f + 0.5f * Mathf.Sin(Time.time * 2f)), 0.35f + 0.2f * Mathf.Repeat(Time.time * 0.8f, 1f), 3f);
+        }
+
+        void StepFrost()
+        {
+            const float seconds = 0.9f;
+            bool on = ringAge < seconds;
+            frost.gameObject.SetActive(on);
+            spikes.gameObject.SetActive(on && !rig.FirstPerson);
+            if (!on) return;
+            float t = ringAge / seconds;
+            frost.transform.SetPositionAndRotation(frostAt + Vector3.up * 0.05f, Quaternion.Euler(90f, 0f, 0f));
+            frost.transform.localScale = Vector3.one * 22f;
+            Surf.SetPuddle(frost, new Color(0.66f, 0.90f, 1f, 0.95f), t, waveId, 1f);
+            spikes.position = frostAt;
+            float grow = Mathf.Clamp01(ringAge / 0.12f) * Mathf.Clamp01((seconds - ringAge) / 0.25f);
+            float big = Skills.Awake(model.LevelOf(SkillId.Freeze)) ? 1.6f : 1f;
+            spikes.localScale = new Vector3(big, Mathf.Max(0.01f, grow * big * 1.15f), big);
         }
 
         void StepOrbit(int lv, int damage, float dt)
@@ -117,20 +197,23 @@ namespace BalloonHero
             while (orbs.Count < n)
             {
                 var t = Parts.Pivot("Orb", transform, Vector3.zero);
-                var r = Parts.Add(t, MeshFactory.Sphere, Materials.Latex, Vector3.zero, Vector3.one * OrbitSize);
-                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
-                Hero.Paint(r, new Color(0.15f, 0.75f, 1f));
+                Parts.Add(t, MeshFactory.Sphere, Surf.Orb, Vector3.zero, Vector3.one * OrbitSize * 1.1f);
+                Surf.Trail(t, OrbitSize * 1.7f, 0.42f, new Color(0.16f, 0.66f, 1f, 0.9f));
                 orbs.Add(t);
             }
             angle += 3.4f * dt;
             for (int i = 0; i < orbs.Count; i++)
             {
+                if (i < n && !orbs[i].gameObject.activeSelf) orbs[i].GetComponentInChildren<TrailRenderer>(true).Clear();
                 orbs[i].gameObject.SetActive(i < n);
                 if (i >= n) continue;
-                float a = angle + i * Mathf.PI * 2f / n;
-                Vector3 p = hero.Position + new Vector3(Mathf.Cos(a) * OrbitRange, 0.05f + 0.12f * Mathf.Sin(a * 2f), Mathf.Sin(a) * OrbitRange);
+                // 각성하면 바깥에 반대로 도는 고리가 하나 더 생긴다
+                bool twin = n > 6, outer = twin && i >= 6;
+                int count = twin ? 6 : n;
+                float a = (outer ? -angle * 0.8f : angle) + i % count * Mathf.PI * 2f / count, range = outer ? OrbitRange * 1.65f : OrbitRange;
+                Vector3 p = hero.Position + new Vector3(Mathf.Cos(a) * range, 0.05f + (twin ? 0.3f : 0.12f) * Mathf.Sin(a * 2f), Mathf.Sin(a) * range);
                 orbs[i].position = p;
-                orbs[i].localScale = Vector3.one * (rig.FirstPerson ? 0.6f : 1f);     // 1인칭에서 앞을 가리지 않게
+                orbs[i].localScale = Vector3.one * ((rig.FirstPerson ? 0.6f : 1f) * (outer ? 1.35f : 1f));     // 1인칭에서 앞을 가리지 않게
                 arena.HitCircle(p, OrbitSize, damage, false, v =>
                 {
                     if (Time.time < v.OrbitLock) return false;
@@ -140,25 +223,43 @@ namespace BalloonHero
             }
         }
 
-        void StartWave(float size)
+        public void StartWave(Vector3 at, float size, float tall, int power = 0)
         {
-            var t = Parts.Pivot("Wave", transform, new Vector3(hero.Position.x, 0.1f, hero.Position.z));
-            for (int i = 0; i < 2; i++)
-                Hero.Paint(Parts.Add(t, MeshFactory.Tube, Materials.Latex, Vector3.zero, new Vector3(1f - 0.12f * i, 3.4f - 1.4f * i, 1f - 0.12f * i)), new Color(0.05f + 0.2f * i, 0.5f + 0.2f * i, 1f));
-            t.localScale = Vector3.zero;
-            waves.Add(new Wave { T = t, Size = size, Radius = 0.5f, Id = waveId++ });
+            var t = Parts.Pivot("Wave", transform, new Vector3(at.x, 0.03f, at.z));
+            var w = new Wave { T = t, Size = size, Tall = tall, Radius = 0.6f, Id = waveId++, Power = power, Seed = Random.Range(0f, 30f), Water = Surf.Wave(t, Vector3.zero, size < 4f), Foam = Surf.Puddle(t, 1f) };
+            waves.Add(w);
+            Draw(w);
+        }
+
+        void Draw(Wave w)
+        {
+            float grow = Mathf.Clamp01((w.Radius - 0.4f) / 1.6f), left = 1f - w.Fall / WaveFall;
+            Surf.SetWave(w.Water, w.Radius, (rig.FirstPerson ? 0.6f : 1f) * w.Tall * Mathf.Sqrt(grow) * (0.25f + 0.75f * left), (0.55f + 0.45f * grow) * Mathf.Sqrt(w.Tall / 1.45f), left, w.Seed, 0.12f);
+            w.Foam.transform.localScale = Vector3.one * (w.Radius + 0.4f) * 2.1f;
+            Surf.SetPuddle(w.Foam, new Color(0.20f, 0.66f, 0.95f, 1f), 0.55f + 0.45f * (1f - left), w.Seed);
         }
 
         void StepWaves(int damage, float dt)
         {
             for (int i = waves.Count - 1; i >= 0; i--)
             {
+                if (i >= waves.Count) continue;
                 var w = waves[i];
+                // 다 퍼지면 무너져 거품으로 흩어진다
+                if (w.Radius >= w.Size)
+                {
+                    w.Fall += dt;
+                    w.Radius += WaveSpeed * 0.35f * dt * (1f - w.Fall / WaveFall);
+                    if (w.Fall < WaveFall) { Draw(w); continue; }
+                    Destroy(w.T.gameObject);
+                    waves.RemoveAt(i);
+                    continue;
+                }
                 w.Radius += WaveSpeed * dt;
                 Vector3 c = w.T.position;
-                float fade = Mathf.Clamp01((w.Size - w.Radius) / 1.2f + 0.05f);
-                w.T.localScale = new Vector3(w.Radius, 1.1f * fade, w.Radius);
-                arena.HitCircle(c, w.Radius, damage, false, v =>
+                Draw(w);
+                if (w.Size > 4f) fx.Spray(c, w.Radius + 0.5f, w.Tall * 0.75f, Mathf.RoundToInt(Mathf.Min(7f, w.Radius) * 90f * dt));
+                arena.HitCircle(c, w.Radius, w.Power > 0 ? w.Power : damage, false, v =>
                 {
                     if (v.LastWave == w.Id) return false;
                     v.LastWave = w.Id;
@@ -167,9 +268,6 @@ namespace BalloonHero
                     v.Knock(d.normalized * 10f);
                     return true;
                 });
-                if (w.Radius < w.Size) continue;
-                Destroy(w.T.gameObject);
-                waves.RemoveAt(i);
             }
         }
     }

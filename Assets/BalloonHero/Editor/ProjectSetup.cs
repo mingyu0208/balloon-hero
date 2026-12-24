@@ -32,7 +32,7 @@ namespace BalloonHero.EditorTools
         [MenuItem("물풍선 히어로/최고 점수·진행 단계·설정 초기화")]
         static void ResetPrefs()
         {
-            foreach (var k in new[] { "BalloonHero.Best", "BalloonHero.Best3D", "BalloonHero.Look", "BalloonHero.FirstPerson", "BalloonHero.Music", "BalloonHero.Sfx", "BalloonHero.Unlocked", "BalloonHero.Chapter" }) PlayerPrefs.DeleteKey(k);
+            foreach (var k in new[] { "BalloonHero.Best", "BalloonHero.Best3D", "BalloonHero.Look", "BalloonHero.FirstPerson", "BalloonHero.Music", "BalloonHero.Sfx", "BalloonHero.Unlocked", "BalloonHero.Cleared", "BalloonHero.Chapter" }) PlayerPrefs.DeleteKey(k);
             PlayerPrefs.Save();
         }
 

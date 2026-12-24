@@ -7,7 +7,7 @@ namespace BalloonHero
     public static class MeshFactory
     {
         /// <summary>풍선 단면 반지름. angle은 위쪽 축에서 잰 각도(라디안).</summary>
-        static float BodyRadius(float angle)
+        public static float BodyRadius(float angle)
         {
             float c = Mathf.Max(0f, Mathf.Cos(angle));
             float neck = angle / 0.26f;
@@ -43,7 +43,7 @@ namespace BalloonHero
         }
 
         // ---- 캐릭터 부품(반지름 1, 위쪽이 +y) ----
-        static Mesh sphere, cone, ring, hat, crown, quad, wing;
+        static Mesh sphere, ring, topHat, crown, quad, wing;
 
         public static Mesh Sphere => sphere != null ? sphere : sphere = Lathe("Sphere", Arc(0f, 1f, 0f, Mathf.PI, 20), 32);
         /// <summary>몸통에 두르는 띠.</summary>
@@ -52,6 +52,14 @@ namespace BalloonHero
         public static Mesh Ball(int rings)
         {
             if (!balls.TryGetValue(rings, out var m)) balls[rings] = m = Lathe("Ball" + rings, Arc(0f, 1f, 0f, Mathf.PI, rings), rings * 3 / 2);
+            return m;
+        }
+        static readonly Dictionary<int, Mesh> caps = new Dictionary<int, Mesh>();
+        /// <summary>공의 윗부분만 잘라 낸 뚜껑. 홍채, 눈꺼풀, 투구에 쓴다.</summary>
+        public static Mesh Cap(float degrees)
+        {
+            int key = Mathf.RoundToInt(degrees);
+            if (!caps.TryGetValue(key, out var m)) caps[key] = m = Lathe("Cap" + key, Arc(0f, 1f, 0f, key * Mathf.Deg2Rad, key > 60 ? 8 : 3), key > 30 ? 18 : 10);
             return m;
         }
         static Mesh drop;
@@ -76,15 +84,12 @@ namespace BalloonHero
         /// <summary>납작한 물결 고리(파도).</summary>
         public static Mesh Tube => tube != null ? tube : tube = Lathe("Tube", Arc(1f, 0.16f, 0f, 2f * Mathf.PI, 12), 56);
         public static Mesh Ring => ring != null ? ring : ring = Lathe("Ring", Arc(1f, 0.1f, 0f, 2f * Mathf.PI, 14), 40);
-        public static Mesh Cone => cone != null ? cone : cone = Lathe("Cone", new List<Vector2>
+        /// <summary>챙이 말려 올라간 높은 모자.</summary>
+        public static Mesh TopHat => topHat != null ? topHat : topHat = Lathe("Top Hat", new List<Vector2>
         {
-            new Vector2(0f, 1f), new Vector2(.5f, .5f), new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(0f, 0f)
-        }, 20);
-        public static Mesh Hat => hat != null ? hat : hat = Lathe("Hat", new List<Vector2>
-        {
-            new Vector2(0f, 1f), new Vector2(.62f, 1f), new Vector2(.62f, 1f), new Vector2(.56f, .1f), new Vector2(.56f, .1f),
-            new Vector2(1f, .1f), new Vector2(1f, .1f), new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(0f, 0f)
-        }, 32);
+            new Vector2(0f, .98f), new Vector2(.5f, .97f), new Vector2(.64f, .93f), new Vector2(.67f, .86f), new Vector2(.60f, .5f), new Vector2(.565f, .16f), new Vector2(.60f, .10f),
+            new Vector2(.85f, .08f), new Vector2(1f, .15f), new Vector2(1.04f, .17f), new Vector2(1.03f, .12f), new Vector2(.88f, .01f), new Vector2(.5f, 0f), new Vector2(0f, 0f)
+        }, 30);
         public static Mesh Crown => crown != null ? crown : crown = Lathe("Crown", new List<Vector2>
         {
             new Vector2(.86f, .6f), new Vector2(1f, .6f), new Vector2(1f, .6f), new Vector2(.9f, 0f), new Vector2(.9f, 0f), new Vector2(0f, 0f)

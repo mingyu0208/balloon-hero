@@ -40,6 +40,8 @@ namespace BalloonHero
         public static Sprite Disc => disc != null ? disc : disc = Draw(128, 0f, (x, y) => 63f - Mathf.Sqrt(x * x + y * y));
         /// <summary>위쪽을 가리키는 세모.</summary>
         public static Sprite Arrow => arrow != null ? arrow : arrow = Draw(64, 0f, (x, y) => Mathf.Min(y + 20f, (24f - y) * 0.5f - Mathf.Abs(x) * 0.85f));
+        /// <summary>글꼴에 있는 글자인지. 없는 글자는 웹에서 빈칸으로 나온다.</summary>
+        public static bool Knows(char c) => Font.HasCharacter(c);
         public static Sprite Heart => heart != null ? heart : heart = Draw(64, 0f, (x, y) =>
         {
             // 하트 곡선 (x²+y²-1)³ = x²y³

@@ -26,6 +26,7 @@ namespace BalloonHero
         /// <summary>화면 버튼을 누른 프레임. TouchPad가 채운다.</summary>
         public static int PadJumpFrame { get; set; } = -10;
         public static int PadViewFrame { get; set; } = -10;
+        public static int PadBombFrame { get; set; } = -10;
 
         /// <summary>조이스틱을 누르고 있는지와 처음 누른 자리(화면 좌표).</summary>
         public static bool StickHeld { get { ReadTouches(); return stickFinger != None; } }
@@ -73,6 +74,7 @@ namespace BalloonHero
 
         // 버튼 이벤트가 이번 프레임의 게임 계산보다 늦게 올 수 있어 다음 프레임까지 인정한다. 공중에서는 다시 뛰지 않는다.
         public static bool Jump => Time.frameCount - PadJumpFrame <= 1 || Input.GetKeyDown(KeyCode.Space);
+        public static bool Bomb => Time.frameCount - PadBombFrame == 1 || Input.GetKeyDown(KeyCode.B);
         /// <summary>1인칭과 3인칭 바꾸기.</summary>
         public static bool ToggleView => Time.frameCount - PadViewFrame == 1 || Input.GetKeyDown(KeyCode.V);
         /// <summary>Esc. 안드로이드의 뒤로 가기도 같은 키로 들어온다.</summary>

@@ -66,11 +66,14 @@ namespace BalloonHero
                 if (!on) continue;
                 var pick = model.Choices[i];
                 bool heal = pick.Id == SkillId.Heal;
+                bool awake = !heal && Skills.Awake(pick.Level);
                 c.Tile.color = SkillIcons.ColorOf(pick.Id);
                 c.Icon.sprite = SkillIcons.Of(pick.Id);
-                c.Tag.text = heal ? "회복" : pick.Level > 1 ? "업그레이드!" : Skills.IsBody(pick.Id) ? "새 스킬 · 몸 강화" : Skills.IsAuto(pick.Id) ? "새 스킬 · 자동" : "새 스킬 · 던지기 강화";
+                c.Tag.text = heal ? "회복" : awake ? "★ 각성 ★" : pick.Level > 1 ? "업그레이드!" : model.Chapter > 1 && Skills.UnlockedAt(pick.Id) == model.Chapter ? "이 단계의 새 스킬!" : Skills.IsBody(pick.Id) ? "새 스킬 · 몸 강화" : Skills.IsAuto(pick.Id) ? "새 스킬 · 자동" : "새 스킬 · 던지기 강화";
                 c.Tag.color = pick.Level > 1 && !heal ? UiFactory.Gold : UiFactory.Cyan;
-                c.Name.text = Skills.Name(pick.Id);
+                c.Name.text = awake ? Skills.AwakeName(pick.Id) : Skills.Name(pick.Id);
+                c.Name.color = awake ? UiFactory.Gold : Color.white;
+                ((Image)c.Root.GetComponent<Button>().targetGraphic).color = awake ? new Color(0.34f, 0.17f, 0.05f, 0.98f) : new Color(0.05f, 0.10f, 0.22f, 0.97f);
                 c.Level.text = heal ? "목숨 " + model.Lives + " > " + (model.Lives + 1) : pick.Level > 1 ? "Lv" + (pick.Level - 1) + "  >  Lv" + pick.Level : "Lv1";
                 c.Body.text = Skills.Describe(pick.Id, pick.Level);
                 for (int p = 0; p < c.Pips.Length; p++)

@@ -79,6 +79,12 @@ Shader "BalloonHero/Latex"
                 float3 rubber = tone.rgb * (0.45 + 0.55 * up) + 0.10 * tone.rgb * saturate(1.0 - facing);
                 float3 c = lerp(full, rubber, saturate(peel * 1.6)) + refl;
                 c = filmic(c);
+                // 햇빛 쪽은 밝게, 반대쪽은 어둡게 해서 둥근 느낌을 살리고 또렷한 반짝임을 얹는다
+                float3 wn = normalize(i.n), wv = normalize(i.w - _WorldSpaceCameraPos);
+                if (dot(wn, wv) > 0.0) wn = -wn;
+                c *= 0.78 + 0.34 * smoothstep(-0.5, 0.9, dot(wn, _SunDir));
+                c += tone.rgb * 0.35 * pow(1.0 - saturate(-dot(wn, wv)), 3.0) * saturate(wn.y + 0.5);
+                c += _SunCol * pow(saturate(dot(wn, normalize(_SunDir - wv))), 140.0) * 0.7;
                 return float4(applyFog(c, i.w), 1);
             }
             ENDCG

@@ -18,6 +18,8 @@ namespace BalloonHero
         float freezeLeft;
 
         public event Action<Villain, int, bool> VillainHit;   // 악당, 피해, 직접 던졌는지
+        /// <summary>물풍선이 상자에 닿았는지 알려 주는 곳.</summary>
+        public Func<WaterBalloon, bool> HitsBox;
         public event Action<WaterBalloon, int> Splashed;      // 두 번째 값: 맞힌 개수
         public event Action<Spike> SpikeDown;
         public event Action<Spike> SpikeThrown;
@@ -73,15 +75,17 @@ namespace BalloonHero
             return v;
         }
 
-        public void Throw(Vector3 from, Vector3 target, int damage, float splash, float size) =>
-            balloons.Add(WaterBalloon.Create(transform, from, WaterBalloon.Aim(from, target), thrown++, damage, splash, size, true));
+        public WaterBalloon Throw(Vector3 from, Vector3 target, int damage, float splash, float size) =>
+            Add(WaterBalloon.Create(transform, from, WaterBalloon.Aim(from, target), thrown++, damage, splash, size, true));
 
-        public void ThrowHoming(Vector3 from, Vector3 velocity, Villain target, int damage, float splash) =>
-            balloons.Add(WaterBalloon.Create(transform, from, velocity, thrown++, damage, splash, 1f, false).Chase(target));
+        public WaterBalloon ThrowHoming(Vector3 from, Vector3 velocity, Villain target, int damage, float splash) =>
+            Add(WaterBalloon.Create(transform, from, velocity, thrown++, damage, splash, 1f, false).Chase(target));
 
         /// <summary>하늘에서 떨어지는 큰 물풍선.</summary>
-        public void Drop(Vector3 from, Vector3 velocity, int damage, float splash, float size) =>
-            balloons.Add(WaterBalloon.Create(transform, from, velocity, thrown++, damage, splash, size, false));
+        public WaterBalloon Drop(Vector3 from, Vector3 velocity, int damage, float splash, float size) =>
+            Add(WaterBalloon.Create(transform, from, velocity, thrown++, damage, splash, size, false));
+
+        WaterBalloon Add(WaterBalloon b) { balloons.Add(b); return b; }
 
         public void Freeze(float seconds) => freezeLeft = Mathf.Max(freezeLeft, seconds);
 
@@ -199,8 +203,9 @@ namespace BalloonHero
                 if (b.Homing && (b.Target == null || !b.Target.Alive)) b.Target = Nearest(b.Position, 14f);
                 b.Fly(dt);
                 Vector3 p = b.Position;
-                bool pop = p.y < 0.12f;
-                foreach (var v in villains) if ((v.Position - p).magnitude < v.Radius + b.HitRadius) { pop = true; break; }
+                bool pop = p.y < 0.12f || HitsBox != null && HitsBox(b);
+                Villain hit = null;
+                if (!b.Passing) foreach (var v in villains) if ((v.Position - p).magnitude < v.Radius + b.HitRadius + (b.IsDragon ? 0.35f : 0f)) { pop = true; hit = v; break; }
                 for (int j = spikes.Count - 1; j >= 0; j--)
                 {
                     if ((spikes[j].Position - p).magnitude > Spike.Radius + b.HitRadius + 0.1f) continue;
@@ -210,6 +215,16 @@ namespace BalloonHero
                     spikes.RemoveAt(j);
                 }
                 if (!pop && (p - hero.Position).sqrMagnitude < 40f * 40f) continue;
+                if (hit != null && b.Pierce > 0)
+                {
+                    Splashed?.Invoke(b, HitCircle(p, b.Splash, b.Damage, b.Thrown));
+                    // 방금 맞은 악당 말고 다른 악당을 먼저 쫓는다
+                    Villain next = null;
+                    float min = 14f * 14f;
+                    foreach (var v in villains) { float d = (v.Position - p).sqrMagnitude; if (v != hit && d < min) { min = d; next = v; } }
+                    b.Pass(next != null ? next : hit.Alive ? hit : null);
+                    continue;
+                }
                 balloons.RemoveAt(i);
                 b.Pop();
                 Splashed?.Invoke(b, HitCircle(p, b.Splash, b.Damage, b.Thrown));

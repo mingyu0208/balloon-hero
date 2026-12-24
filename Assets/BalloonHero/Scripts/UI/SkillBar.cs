@@ -41,13 +41,15 @@ namespace BalloonHero
             foreach (var t in tiles)
             {
                 int lv = model.LevelOf(t.Id);
-                t.Level.text = lv >= Skills.MaxLevel ? "MAX" : "Lv" + lv;
-                t.Level.color = lv >= Skills.MaxLevel ? UiFactory.Gold : Color.white;
+                bool awake = Skills.Awake(lv);
+                t.Level.text = awake ? "각성" : "Lv" + lv;
+                t.Level.color = awake ? UiFactory.Gold : Color.white;
                 t.Pulse = Mathf.MoveTowards(t.Pulse, 0f, Time.unscaledDeltaTime * 4f);
                 t.Root.localScale = Vector3.one * (1f + 0.22f * t.Pulse);
                 // 방패는 쓰고 나서 다시 찰 때까지 흐리게 보인다
                 float a = t.Id == SkillId.Shield && !model.ShieldUp ? 0.35f : 0.95f;
                 Color c = SkillIcons.ColorOf(t.Id);
+                if (awake) c = Color.Lerp(c, UiFactory.Gold, 0.45f + 0.35f * Mathf.Sin(Time.unscaledTime * 4f));
                 t.Back.color = new Color(c.r, c.g, c.b, a);
             }
         }

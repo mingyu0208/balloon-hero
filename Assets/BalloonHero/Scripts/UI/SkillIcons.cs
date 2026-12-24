@@ -31,9 +31,23 @@ namespace BalloonHero
                 case SkillId.Power: return new Color(0.86f, 0.24f, 0.22f);
                 case SkillId.Magnet: return new Color(0.88f, 0.30f, 0.62f);
                 case SkillId.Boots: return new Color(0.46f, 0.62f, 0.16f);
+                case SkillId.Tornado: return new Color(0.10f, 0.52f, 0.80f);
+                case SkillId.Thunder: return new Color(0.34f, 0.32f, 0.72f);
+                case SkillId.Mine: return new Color(0.80f, 0.28f, 0.52f);
+                case SkillId.Icicle: return new Color(0.24f, 0.62f, 0.86f);
+                case SkillId.Geyser: return new Color(0.80f, 0.50f, 0.18f);
+                case SkillId.Swamp: return new Color(0.30f, 0.58f, 0.24f);
+                case SkillId.Steam: return new Color(0.88f, 0.36f, 0.16f);
+                case SkillId.Vortex: return new Color(0.44f, 0.20f, 0.80f);
+                case SkillId.Rainbow: return new Color(0.86f, 0.30f, 0.74f);
                 default: return new Color(0.78f, 0.20f, 0.36f);
             }
         }
+
+        static Sprite bomb;
+        /// <summary>심지에 불이 붙은 폭탄.</summary>
+        public static Sprite Bomb => bomb != null ? bomb : bomb = UiFactory.Draw(64, 0f, (x, y) =>
+            Mathf.Max(Mathf.Min(Circle(x, y, -4f, -6f, 19f), -Line(x, y, -14f, 0f, -10f, 5f, 2.6f)), Mathf.Max(Line(x, y, 8f, 8f, 13f, 14f, 4.4f), Mathf.Max(Line(x, y, 13f, 14f, 19f, 17f, 1.8f), Circle(x, y, 22f, 20f, 5f)))));
 
         static float Circle(float x, float y, float cx, float cy, float r) => r - Mathf.Sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy));
         static float Ring(float x, float y, float r, float w) => w - Mathf.Abs(Mathf.Sqrt(x * x + y * y) - r);
@@ -103,6 +117,57 @@ namespace BalloonHero
                         float ax = Mathf.Abs(x), u = y > 0f ? 6f - Mathf.Abs(ax - 15f) : 6f - Mathf.Abs(Mathf.Sqrt(x * x + y * y) - 15f);
                         u = Mathf.Min(u, 24f - y);
                         return y > 12f && y < 15f ? -1f : u;
+                    };
+                case SkillId.Tornado:   // 아래로 갈수록 좁아지는 줄
+                    return (x, y) =>
+                    {
+                        float d = -9f;
+                        for (int i = 0; i < 5; i++) { float h = 22f - i * 11f, w = 22f - i * 4.6f, c = Mathf.Sin(i * 1.7f) * 3f; d = Mathf.Max(d, Line(x, y, c - w, h + 1.5f, c + w, h - 1.5f, 2.9f)); }
+                        return d;
+                    };
+                case SkillId.Thunder:
+                    return (x, y) => Mathf.Max(Line(x, y, 8f, 26f, -9f, 2f, 4.4f), Mathf.Max(Line(x, y, -9f, 2f, 9f, 2f, 4.4f), Line(x, y, 9f, 2f, -8f, -26f, 3.6f)));
+                case SkillId.Mine:
+                    return (x, y) =>
+                    {
+                        float d = Circle(x, y, 0f, 0f, 14f);
+                        for (int i = 0; i < 8; i++) { float a = i * Mathf.PI / 4f; d = Mathf.Max(d, Line(x, y, 0f, 0f, Mathf.Cos(a) * 24f, Mathf.Sin(a) * 24f, 2.8f)); }
+                        return Mathf.Min(d, 3f + Mathf.Abs(Circle(x, y, -4f, 5f, 4f)) * Mathf.Sign(-Circle(x, y, -4f, 5f, 4f)));
+                    };
+                case SkillId.Icicle:    // 비스듬한 창
+                    return (x, y) =>
+                    {
+                        float u = (x + y) * 0.7071f, v = Mathf.Abs(x - y) * 0.7071f;
+                        return Mathf.Max(Mathf.Min((27f - u) * 0.45f - v, (u + 6f) * 0.9f), Line(u, v, -27f, 0f, 0f, 0f, 2.6f));
+                    };
+                case SkillId.Geyser:    // 솟는 물줄기
+                    return (x, y) =>
+                    {
+                        float ax = Mathf.Abs(x);
+                        return Mathf.Max(Line(x, y, 0f, -20f, 0f, 20f, 4.6f), Mathf.Max(Mathf.Min(3.4f - Mathf.Abs(Mathf.Sqrt((ax - 11f) * (ax - 11f) + (y - 8f) * (y - 8f)) - 10f), y - 6f), Line(ax, y, 0f, -24f, 22f, -24f, 3f)));
+                    };
+                case SkillId.Swamp:     // 거품
+                    return (x, y) => Mathf.Max(Ring(x + 8f, y + 6f, 13f, 2.8f), Mathf.Max(Ring(x - 13f, y - 6f, 8.5f, 2.6f), Mathf.Max(Ring(x + 5f, y - 17f, 6f, 2.4f), Circle(x, y, 14f, -17f, 5f))));
+                case SkillId.Steam:     // 피어오르는 김
+                    return (x, y) =>
+                    {
+                        float d = -9f, s = Mathf.Sin(y / 5.5f) * 4f;
+                        for (int i = -1; i <= 1; i++) d = Mathf.Max(d, 3.4f - Mathf.Abs(x - i * 14f - s) * 0.85f);
+                        return Mathf.Min(d, 25f - Mathf.Abs(y));
+                    };
+                case SkillId.Vortex:    // 소용돌이
+                    return (x, y) =>
+                    {
+                        float r = Mathf.Sqrt(x * x + y * y), a = Mathf.Atan2(y, x) / (2f * Mathf.PI);
+                        float arm = Mathf.Abs(Mathf.Repeat(r / 13f - a, 1f) - 0.5f) * 13f;
+                        return Mathf.Max(Mathf.Min(arm - 3.2f, 27f - r), 6f - r);
+                    };
+                case SkillId.Rainbow:
+                    return (x, y) =>
+                    {
+                        float r = Mathf.Sqrt(x * x + (y + 14f) * (y + 14f)), d = -9f;
+                        for (int i = 0; i < 3; i++) d = Mathf.Max(d, 2.9f - Mathf.Abs(r - 12f - i * 8.5f));
+                        return Mathf.Min(d, y + 15f);
                     };
                 case SkillId.Boots:     // 바람을 가르는 신발
                     return (x, y) =>

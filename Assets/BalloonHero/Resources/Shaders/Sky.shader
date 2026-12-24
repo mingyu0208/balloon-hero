@@ -64,8 +64,14 @@ Shader "BalloonHero/Sky"
                 }
                 float2 cp = d.xz / (up + 0.18);
                 float cl = vnoise(float3(cp * 1.1 + _Time.y * 0.012, 1.0)) + 0.5 * vnoise(float3(cp * 2.6 + _Time.y * 0.02, 6.0)) + 0.25 * vnoise(float3(cp * 5.5, 9.0));
-                float3 white = lerp(_FogCol, _SunCol + _SkyCol * 0.6, 0.65);
-                c = lerp(c, white, smoothstep(0.12, 0.75, cl) * _Clouds * saturate(up * 6.0) * 0.85);
+                // 해 쪽으로 조금 옮긴 곳의 두께와 비교해 구름에 밝고 어두운 면을 만든다
+                float2 to = _SunDir.xz * 0.22;
+                float cl2 = vnoise(float3((cp + to) * 1.1 + _Time.y * 0.012, 1.0)) + 0.5 * vnoise(float3((cp + to) * 2.6 + _Time.y * 0.02, 6.0));
+                float face = saturate(0.55 + (cl - cl2) * 0.9);
+                float3 white = lerp(lerp(_FogCol, _Top.rgb, 0.35) * 0.92, saturate(_SunCol * 1.05 + _SkyCol * 0.55), face);
+                float body = smoothstep(0.10, 0.52, cl);
+                white += _SunCol * 0.35 * pow(saturate(sd), 8.0) * (1.0 - body);
+                c = lerp(c, white, body * saturate(_Clouds * 1.25) * saturate(up * 6.0) * 0.92);
                 float2 h = normalize(d.xz);
                 float ridge = 0.055 + 0.045 * vnoise(float3(h * 3.0, 2.0)) + 0.018 * vnoise(float3(h * 11.0, 4.0));
                 float ridge2 = 0.025 + 0.035 * vnoise(float3(h * 5.0, 12.0));

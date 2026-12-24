@@ -4,15 +4,18 @@ using UnityEngine;
 namespace BalloonHero
 {
     /// <summary>도형을 색칠해 이어 붙여 메시 하나로 굽는다. 하나로 합쳐야 휴대폰에서도 빠르다.</summary>
-    public sealed class Kit
+    public sealed partial class Kit
     {
         /// <summary>Solid 셰이더가 움직이는 부위 번호.</summary>
-        public const float Still = 0f, FootL = 1f, FootR = 2f, WingR = 3f, WingL = 4f, Ammo = 5f, Leaf = 6f;
+        public const float Still = 0f, FootL = 1f, FootR = 2f, WingR = 3f, WingL = 4f, Ammo = 5f, Leaf = 6f, ArmR = 7f, ArmL = 8f;
 
         readonly List<Vector3> v = new List<Vector3>(), n = new List<Vector3>();
         readonly List<Color> c = new List<Color>();
         readonly List<Vector2> uv = new List<Vector2>();
         readonly List<int> t = new List<int>();
+
+        /// <summary>멀리서 볼 가벼운 판을 구울 때 켠다.</summary>
+        public bool Lite;
 
         /// <summary>이후에 붙이는 도형 전체에 적용되는 위치와 방향.</summary>
         public Matrix4x4 Root = Matrix4x4.identity;
@@ -20,18 +23,21 @@ namespace BalloonHero
         public Kit Add(Mesh m, Vector3 pos, Vector3 size, Color color, Vector3 euler = default, float part = Still, float glow = 0f)
             => Add(m, Matrix4x4.TRS(pos, Quaternion.Euler(euler), size), color, part, glow);
 
-        public Kit Add(Mesh m, Matrix4x4 at, Color color, float part = Still, float glow = 0f)
+        public Kit Add(Mesh m, Matrix4x4 at, Color color, float part = Still, float glow = 0f) => Paint(m, at, _ => color, part, glow);
+
+        /// <summary>메시의 자리마다 다른 색을 칠해 붙인다. 색의 알파는 광택 배율(1이 보통, 천은 0.2, 금속은 3쯤).</summary>
+        public Kit Paint(Mesh m, Matrix4x4 at, System.Func<Vector3, Color> color, float part = Still, float glow = 0f)
         {
             var mat = Root * at;
             var normalMat = mat.inverse.transpose;
             int start = v.Count;
-            foreach (var p in m.vertices) { v.Add(mat.MultiplyPoint3x4(p)); c.Add(color); uv.Add(new Vector2(part, glow)); }
+            foreach (var p in m.vertices) { v.Add(mat.MultiplyPoint3x4(p)); c.Add(color(p)); uv.Add(new Vector2(part, glow)); }
             foreach (var q in m.normals) n.Add(normalMat.MultiplyVector(q).normalized);
             foreach (int i in m.triangles) t.Add(start + i);
             return this;
         }
 
-        public Kit Ball(Vector3 pos, Vector3 size, Color color, float part = Still, float glow = 0f, int rings = 7) => Add(MeshFactory.Ball(rings), pos, size, color, default, part, glow);
+        public Kit Ball(Vector3 pos, Vector3 size, Color color, float part = Still, float glow = 0f, int rings = 7) => Add(MeshFactory.Ball(Lite ? Mathf.Max(4, rings * 3 / 5) : rings), pos, size, color, default, part, glow);
         public Kit Ball(Vector3 pos, float r, Color color, float part = Still, float glow = 0f, int rings = 7) => Ball(pos, Vector3.one * r, color, part, glow, rings);
 
         /// <summary>위아래 반지름이 다른 기둥. sides가 적으면 각진 모양이 된다.</summary>

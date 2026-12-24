@@ -14,17 +14,19 @@ namespace BalloonHero
         GameAudio sound;
         Camera cam;
         Canvas canvas;
-        RectTransform root, hud, title, pause, result, floats;
-        Text score, clock, level, banner, bestLabel, resultTitle, resultBody, resultRecord, prompt, bossName;
+        RectTransform root, hud, title, pause, result, floats, naming, talk;
+        Text score, clock, level, banner, resultTitle, resultBody, resultRecord, prompt, bossName, talkName, talkText;
         Image xpFill, bossFill, flash, cross;
         readonly Image[] arrows = new Image[8];
         RectTransform bossBar;
         SkillBar skillBar;
+        TouchKey bombKey;
+        Text bombCount;
         CardPicker picker;
         TouchPad pad;
         CanvasScaler scaler;
-        Text chapterLabel, chapterHint;
-        Button prevChapter, nextChapter;
+        InputField nameField;
+        Coroutine talkRoutine;
         readonly Image[] hearts = new Image[RunModel.MaxLives];
         Button nextButton, retryButton;
         Coroutine bannerRoutine, flashRoutine, showRoutine;
@@ -36,6 +38,7 @@ namespace BalloonHero
 
 #if UNITY_WEBGL && !UNITY_EDITOR
         [System.Runtime.InteropServices.DllImport("__Internal")] static extern void ShowPage(int menu);
+        [System.Runtime.InteropServices.DllImport("__Internal")] static extern void AskNamePage(string now, int max);
 #else
         static void ShowPage(int menu) { }
 #endif
@@ -69,6 +72,8 @@ namespace BalloonHero
             BuildTitle();
             BuildPause();
             BuildResult();
+            BuildTalk();
+            BuildName();
             picker = UiFactory.Stretch("Cards", root).gameObject.AddComponent<CardPicker>();
             picker.Init(game.Model, game.Choose);
             picker.Close();
@@ -105,6 +110,14 @@ namespace BalloonHero
 
             cross = UiFactory.Icon(UiFactory.Rect("Crosshair", hud, Mid, Vector2.zero, Vector2.one * 34f), UiFactory.Draw(64, 0f, (x, y) =>
                 Mathf.Max(4f - Mathf.Sqrt(x * x + y * y), 2.5f - Mathf.Abs(Mathf.Sqrt(x * x + y * y) - 24f))), new Color(1f, 1f, 1f, 0.8f));
+            var bomb = UiFactory.Rect("Bomb", hud, new Vector2(1f, 0f), new Vector2(-24f, 24f), Vector2.one * 96f);
+            bombKey = bomb.gameObject.AddComponent<TouchKey>();
+            bombKey.Back = UiFactory.Icon(bomb, UiFactory.Disc, TouchKey.Idle);
+            bombKey.Back.raycastTarget = true;
+            bomb.gameObject.AddComponent<CanvasGroup>();
+            bombKey.Pressed = () => GameInput.PadBombFrame = Time.frameCount;
+            UiFactory.Icon(UiFactory.Rect("Icon", bomb, Mid, new Vector2(0f, 6f), Vector2.one * 60f), SkillIcons.Bomb, Color.white);
+            bombCount = UiFactory.Label(UiFactory.Rect("Count", bomb, Bottom, new Vector2(0f, 2f), new Vector2(120f, 26f)), "", 24, UiFactory.Gold);
             for (int i = 0; i < arrows.Length; i++)
                 arrows[i] = UiFactory.Icon(UiFactory.Rect("Danger", hud, Mid, Vector2.zero, Vector2.one * 44f), UiFactory.Arrow, UiFactory.Red);
         }
@@ -112,18 +125,100 @@ namespace BalloonHero
         void BuildTitle()
         {
             title = UiFactory.Stretch("Title", root);
-            UiFactory.Label(UiFactory.Rect("Name", title, Mid, new Vector2(0f, 200f), new Vector2(800f, 130f)), "물풍선 히어로", 104, UiFactory.Cyan);
-            UiFactory.Label(UiFactory.Rect("Help", title, Mid, new Vector2(0f, 98f), new Vector2(640f, 80f)),
-                "자유롭게 돌아다니며 악당을 물리치고 물방울을 모으세요!\n레벨이 오를 때마다 스킬을 고르고, 레벨 25에서 마지막 대장을 이기세요", 26, Color.white);
-            UiFactory.Panel(UiFactory.Rect("Chapter", title, Mid, new Vector2(0f, 6f), new Vector2(360f, 72f)), UiFactory.Navy);
-            chapterLabel = UiFactory.Label(UiFactory.Rect("Chapter Name", title, Mid, new Vector2(0f, 16f), new Vector2(340f, 40f)), "", 32, Color.white);
-            chapterHint = UiFactory.Label(UiFactory.Rect("Chapter Hint", title, Mid, new Vector2(0f, -14f), new Vector2(340f, 26f)), "", 18, new Color(1f, 1f, 1f, 0.75f));
-            prevChapter = UiFactory.Button(title, "<", Mid, new Vector2(-222f, 6f), new Vector2(64f, 64f), UiFactory.Navy, Click(() => game.SelectChapter(-1)), 40);
-            nextChapter = UiFactory.Button(title, ">", Mid, new Vector2(222f, 6f), new Vector2(64f, 64f), UiFactory.Navy, Click(() => game.SelectChapter(1)), 40);
-            UiFactory.Button(title, "시작하기", Mid, new Vector2(0f, -92f), new Vector2(320f, 84f), UiFactory.Blue, Click(game.StartGame), 42);
-            bestLabel = UiFactory.Label(UiFactory.Rect("Best", title, Mid, new Vector2(0f, -164f), new Vector2(500f, 40f)), "", 28, UiFactory.Gold);
-            prompt = UiFactory.Label(UiFactory.Rect("Prompt", title, Bottom, new Vector2(0f, 36f), new Vector2(1000f, 40f)),
-                "W A S D 이동   ·   마우스 시점   ·   스페이스바 점프   ·   V 1인칭/3인칭   ·   Esc 멈춤", 24, Color.white);
+            title.gameObject.AddComponent<HomeScreen>().Init(game, Click);
+        }
+
+        void BuildName()
+        {
+            naming = Dialog("Name", 330f, out var card);
+            UiFactory.Label(UiFactory.Rect("Head", card, Top, new Vector2(0f, -28f), new Vector2(480f, 56f)), "히어로의 이름은?", 46, UiFactory.Cyan);
+            var box = UiFactory.Rect("Box", card, Top, new Vector2(0f, -106f), new Vector2(400f, 76f));
+            var back = UiFactory.Panel(box, Color.white, true);
+            var text = UiFactory.Label(UiFactory.Stretch("Text", box), "", 40, Decor.Ink);
+            DestroyImmediate(text.GetComponent<Shadow>());
+            text.supportRichText = false;
+            var hint = UiFactory.Label(UiFactory.Stretch("Hint", box), BossTalk.DefaultName, 40, new Color(0f, 0.05f, 0.2f, 0.3f));
+            DestroyImmediate(hint.GetComponent<Shadow>());
+            nameField = box.gameObject.AddComponent<InputField>();
+            nameField.targetGraphic = back;
+            nameField.textComponent = text;
+            nameField.placeholder = hint;
+            nameField.characterLimit = BossTalk.MaxName;
+            nameField.navigation = new Navigation { mode = Navigation.Mode.None };
+            nameField.onSubmit.AddListener(_ => TakeName());
+            UiFactory.Button(card, "좋아요!", Top, new Vector2(0f, -214f), new Vector2(400f, 80f), UiFactory.Blue, Click(TakeName), 40);
+            naming.gameObject.SetActive(false);
+        }
+
+        void TakeName() { if (!naming.gameObject.activeSelf) return; naming.gameObject.SetActive(false); game.SetName(nameField.text); }
+
+        /// <summary>이름을 묻는다. 웹에서는 한글 입력이 되도록 웹 페이지의 입력 칸을 쓴다.</summary>
+        public void AskName(string now)
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            WebGLInput.captureAllKeyboardInput = false;
+            AskNamePage(now, BossTalk.MaxName);
+#else
+            nameField.text = now;
+            naming.gameObject.SetActive(true);
+            naming.SetAsLastSibling();
+            nameField.ActivateInputField();
+#endif
+        }
+
+        /// <summary>웹 페이지가 정한 이름을 넘겨준다.</summary>
+        public void SetName(string text)
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            WebGLInput.captureAllKeyboardInput = true;
+#endif
+            game.SetName(text);
+        }
+
+        void BuildTalk()
+        {
+            talk = UiFactory.Rect("Talk", root, Top, new Vector2(0f, -140f), new Vector2(720f, 104f));
+            UiFactory.Panel(talk, new Color(1f, 0.30f, 0.34f, 0.95f)).pixelsPerUnitMultiplier = 1.2f;
+            var inside = UiFactory.Stretch("Inside", talk);
+            inside.offsetMin = Vector2.one * 4f;
+            inside.offsetMax = Vector2.one * -4f;
+            UiFactory.Panel(inside, new Color(0.10f, 0.02f, 0.08f, 0.94f)).pixelsPerUnitMultiplier = 1.2f;
+            talkName = Decor.Title(UiFactory.Rect("Who", talk, new Vector2(0f, 1f), new Vector2(30f, 20f), new Vector2(300f, 42f)), "", 34, new Color(1f, 0.90f, 0.45f), new Color(1f, 0.42f, 0.20f), 4f, TextAnchor.MiddleLeft);
+            talkText = UiFactory.Label(UiFactory.Stretch("Line", talk), "", 31, Color.white);
+            talk.gameObject.SetActive(false);
+        }
+
+        /// <summary>대장이 하는 말을 한 글자씩 보여 준다.</summary>
+        public void Talk(string who, string line)
+        {
+            HideTalk();
+            talkName.text = who;
+            talk.gameObject.SetActive(true);
+            talk.SetAsLastSibling();
+            talkRoutine = StartCoroutine(TalkRoutine(line));
+        }
+
+        void HideTalk()
+        {
+            if (talkRoutine != null) StopCoroutine(talkRoutine);
+            talkRoutine = null;
+            talk.gameObject.SetActive(false);
+        }
+
+        IEnumerator TalkRoutine(string line)
+        {
+            talkText.text = "";
+            talkText.fontSize = line.Length > 32 ? 27 : 31;
+            yield return Ease.Tween(0.22f, k => talk.localScale = new Vector3(k, k, 1f), Ease.OutBack);
+            for (int i = 1; i <= line.Length; i++)
+            {
+                talkText.text = line.Substring(0, i);
+                if (i % 3 == 1) sound.Play("click", 0.22f, 0.45f, 0.08f);
+                yield return new WaitForSecondsRealtime(0.045f);
+            }
+            yield return new WaitForSecondsRealtime(2.6f);
+            yield return Ease.Tween(0.18f, k => talk.localScale = new Vector3(1f, 1f - k, 1f), Ease.OutCubic);
+            HideTalk();
         }
 
         RectTransform Dialog(string name, float height, out RectTransform card)
@@ -145,6 +240,7 @@ namespace BalloonHero
             UiFactory.Button(card, "계속하기", Top, new Vector2(0f, -286f), new Vector2(380f, 68f), UiFactory.Blue, Click(game.Resume));
             UiFactory.Button(card, "처음부터", Top, new Vector2(0f, -366f), new Vector2(380f, 68f), UiFactory.Dim, Click(game.StartGame));
             UiFactory.Button(card, "제목으로", Top, new Vector2(0f, -446f), new Vector2(380f, 68f), UiFactory.Dim, Click(game.ToTitle));
+            prompt = UiFactory.Label(UiFactory.Rect("Help", pause, Bottom, new Vector2(0f, 10f), new Vector2(1000f, 30f)), "W A S D 이동   ·   마우스 시점   ·   스페이스바 점프   ·   B 폭탄   ·   V 1인칭/3인칭", 20, Color.white);
         }
 
         static void Volume(Transform card, string name, float y, float value, System.Action<float> set)
@@ -182,7 +278,7 @@ namespace BalloonHero
             result.gameObject.SetActive(false);
             picker.Close();
             skillBar.gameObject.SetActive(s != RunState.Title && s != RunState.Won);
-            if (s == RunState.Title) bestLabel.text = game.Best > 0 ? "최고 점수  " + game.Best.ToString("N0") : "";
+            if (s != RunState.Won && s != RunState.Playing && s != RunState.Paused && s != RunState.Picking) HideTalk();
             if (s == RunState.Title || s == RunState.Playing && game.Model.Seconds <= 0f) { shownScore = game.Model.Score; ClearFloats(); }
 
             RectTransform page = s == RunState.Title ? title : s == RunState.Paused ? pause : null;
@@ -207,7 +303,7 @@ namespace BalloonHero
         IEnumerator ShowResult(bool won)
         {
             // 마지막 슬로우 모션을 먼저 보여준다
-            yield return new WaitForSecondsRealtime(1.2f);
+            yield return new WaitForSecondsRealtime(won ? 3.4f : 1.2f);
             var m = game.Model;
             bool last = m.Chapter == LevelConfig.Chapters;
             resultTitle.text = !won ? "목숨을 모두 잃었어요" : last ? "모든 단계를 깼어요!" : m.Chapter + "단계 완료!";
@@ -281,19 +377,10 @@ namespace BalloonHero
             ApplyTouchMode();
             var m = game.Model;
             float dt = Time.unscaledDeltaTime;
-            if (title.gameObject.activeSelf)
-            {
-                chapterLabel.text = game.Selected + "단계  " + Theme.Of(game.Selected).Name;
-                bool canNext = game.Selected < game.Unlocked;
-                chapterHint.text = canNext ? "레벨 25까지" : game.Selected == LevelConfig.Chapters ? "마지막 단계" : "마지막 대장을 이기면 다음 단계가 열려요";
-                prevChapter.interactable = game.Selected > 1;
-                nextChapter.interactable = canNext;
-                prompt.color = new Color(1f, 1f, 1f, 0.75f + 0.25f * Mathf.Sin(Time.unscaledTime * 3.9f));
-            }
             if (!hud.gameObject.activeSelf) return;
 
             shownScore = Mathf.MoveTowards(shownScore, m.Score, Mathf.Max(200f, Mathf.Abs(m.Score - shownScore) * 8f) * dt);
-            score.text = Mathf.RoundToInt(shownScore).ToString("N0");
+            score.text = game.HeroName + "   " + Mathf.RoundToInt(shownScore).ToString("N0");
             level.text = "Lv " + m.Level + (m.IsMaxLevel ? "  MAX" : "");
             clock.text = Clock(m.Seconds) + "   처치 " + m.Kills;
             float xp = m.IsMaxLevel ? 1f : (float)m.Xp / m.Config.XpNeed;
@@ -311,9 +398,12 @@ namespace BalloonHero
             if (bossBar.gameObject.activeSelf != (boss != null)) bossBar.gameObject.SetActive(boss != null);
             if (boss != null)
             {
-                bossName.text = boss.Final ? "마지막 대장" : "악당 대장";
+                bossName.text = VillainShape.NameOf(m.Chapter, VillainKind.Boss) + (boss.Final ? "  (마지막 대장)" : "");
                 UiFactory.SetBar(bossFill, (float)boss.Hp / boss.MaxHp);
             }
+            bombCount.text = (GameInput.TouchMode ? "x" : "B  x") + m.Bombs;
+            bombKey.GetComponent<CanvasGroup>().alpha = m.Bombs > 0 ? 1f : 0.35f;
+            ((RectTransform)bombKey.transform).anchoredPosition = GameInput.TouchMode ? new Vector2(-40f, 162f) : new Vector2(-24f, 24f);
             ShowDangers();
         }
 
@@ -345,7 +435,7 @@ namespace BalloonHero
             pad.gameObject.SetActive(true);
             FitHeight();
             skillBar.PlaceBetweenPads();
-            prompt.text = "왼쪽 화면을 밀어 이동   ·   오른쪽 화면을 밀어 시점   ·   물풍선은 저절로 던져요";
+            prompt.text = "";
             picker.SetHint("스킬을 하나 골라 누르세요");
         }
 

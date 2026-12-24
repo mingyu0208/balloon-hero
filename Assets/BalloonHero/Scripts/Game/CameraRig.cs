@@ -31,13 +31,20 @@ namespace BalloonHero
             cam.allowMSAA = true;
             // 1인칭에서 보이는 내 손
             arm = Parts.Pivot("First Person Hand", cam.transform, Vector3.zero);
-            Parts.Solid(arm, MeshFactory.Sphere, new Color(0.06f, 0.48f, 1f), Vector3.zero, Vector3.one * 0.11f);
-            Parts.Solid(arm, MeshFactory.Sphere, new Color(1f, 0.20f, 0.24f), new Vector3(0.05f, -0.12f, -0.1f), new Vector3(0.09f, 0.07f, 0.12f), new Vector3(40f, 0f, 0f));
-            held = Parts.Pivot("Held", arm, new Vector3(0f, 0.2f, 0.02f));
+            Parts.Solid(arm, Hero.Glove(1f), Color.white, new Vector3(0f, -0.02f, 0f), Vector3.one * 0.95f);
+            Parts.Solid(arm, MeshFactory.Sphere, new Color(0.06f, 0.40f, 1f), new Vector3(0.05f, -0.30f, -0.13f), new Vector3(0.07f, 0.24f, 0.07f), new Vector3(35f, 0f, 14f));
+            held = Parts.Pivot("Held", arm, new Vector3(0f, 0.27f, -0.02f));
             Hero.Paint(Parts.Add(held, MeshFactory.SmallBalloon, Materials.Latex, Vector3.zero, Vector3.one * 0.15f), new Color(1f, 0.25f, 0.5f));
             foreach (var r in arm.GetComponentsInChildren<Renderer>()) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             arm.localScale = Vector3.one * 0.7f;
             arm.gameObject.SetActive(false);
+        }
+
+        /// <summary>화면에 보이는 자리인지.</summary>
+        public bool Sees(Vector3 p)
+        {
+            Vector3 v = cam.WorldToViewportPoint(p);
+            return v.z > 0f && v.z < 34f && v.x > -0.03f && v.x < 1.03f && v.y > -0.05f && v.y < 1.05f;
         }
 
         public void SetFirstPerson(bool on)
@@ -67,9 +74,9 @@ namespace BalloonHero
             float k = Mathf.SmoothStep(0f, 1f, blend);
             Vector3 p = hero.Position;
             pivot = new Vector3(p.x, Mathf.Lerp(pivot.y, p.y, 1f - Mathf.Exp(-9f * dt)), p.z);
-            var turn = Quaternion.Euler(title ? 9f : pitch, yaw, 0f);
-            float reach = title ? 5.2f : Distance;
-            Vector3 center = pivot + Vector3.up * 1.0f + (title ? turn * Vector3.left * 2.7f : Vector3.zero), back = turn * Vector3.back;
+            var turn = Quaternion.Euler(title ? 7f : pitch, yaw + (title ? Mathf.Sin(Time.unscaledTime * 0.35f) * 3f : 0f), 0f);
+            float reach = title ? 5.5f : Distance;
+            Vector3 center = pivot + Vector3.up * (title ? 1.35f : 1.0f) + (title ? turn * Vector3.right * 1.7f : Vector3.zero), back = turn * Vector3.back;
             float room = Mathf.Max(2.2f, reach * world.Clear(center, center + back * reach));
             distance = Mathf.Lerp(distance, room, 1f - Mathf.Exp((room < distance ? -14f : -3f) * dt));
             Vector3 third = center + back * distance, first = p + Vector3.up * 0.55f;

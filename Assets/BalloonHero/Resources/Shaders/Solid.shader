@@ -1,5 +1,5 @@
 // 캐릭터, 악당, 나무, 건물에 쓰는 기본 재질. 정점 색을 쓰고 그림자를 주고받는다.
-// uv.x는 움직이는 부위(1·2 발, 3·4 날개, 5 가시공, 6 흔들리는 잎), uv.y는 스스로 빛나는 정도.
+// uv.x는 움직이는 부위(1·2 발, 3·4 날개, 5 가시공, 6 흔들리는 잎, 7·8 팔), 색의 알파는 광택 배율, uv.y는 스스로 빛나는 정도.
 Shader "BalloonHero/Solid"
 {
     Properties
@@ -48,6 +48,13 @@ Shader "BalloonHero/Solid"
             p.xy = float2((q.x * cos(a) - q.y * sin(a) + 0.7) * s, q.x * sin(a) + q.y * cos(a) + 0.2);
         }
         else if (part < 5.5) p = lerp(float3(1.05, 0.35, 0.35), p, UNITY_ACCESS_INSTANCED_PROP(Props, _Ammo));
+        else if (part > 8.5) return p;
+        else if (part > 6.5)
+        {
+            // 팔은 어깨를 축으로 앞뒤로 흔든다
+            float a = sin(t) * (part < 7.5 ? 0.55 : -0.55);
+            p.yz = float2(p.y * cos(a) - p.z * sin(a), p.y * sin(a) + p.z * cos(a));
+        }
         else
         {
             float3 o = mul(unity_ObjectToWorld, float4(p, 1)).xyz;
@@ -73,7 +80,7 @@ Shader "BalloonHero/Solid"
 
             struct v2f
             {
-                float4 pos : SV_POSITION; float3 n : TEXCOORD0; float3 w : TEXCOORD1; float4 c : COLOR;
+                float4 pos : SV_POSITION; float4 n : TEXCOORD0; float3 w : TEXCOORD1; float4 c : COLOR;
                 UNITY_SHADOW_COORDS(2)
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
@@ -86,7 +93,7 @@ Shader "BalloonHero/Solid"
                 UNITY_TRANSFER_INSTANCE_ID(v, o);
                 v.vertex.xyz = moved(v.vertex.xyz, v.uv.x);
                 o.w = mul(unity_ObjectToWorld, v.vertex).xyz;
-                o.n = UnityObjectToWorldNormal(v.normal);
+                o.n = float4(UnityObjectToWorldNormal(v.normal), v.uv.x > 8.5 ? -1.0 : v.color.a);   // w: 광택 배율, 음수면 연못
                 o.pos = mul(UNITY_MATRIX_VP, float4(o.w, 1));
                 o.c = float4(v.color.rgb * UNITY_ACCESS_INSTANCED_PROP(Props, _Color).rgb, max(v.uv.y, UNITY_ACCESS_INSTANCED_PROP(Props, _Glow)));
                 UNITY_TRANSFER_SHADOW(o, o.w);
@@ -107,10 +114,12 @@ Shader "BalloonHero/Solid"
                     if (along < far - 0.9) keep = min(keep, smoothstep(1.1, 2.4, length(d - h / far * along) * far / max(along, 0.5)));
                     clip(keep - bayer);
                 }
-                float3 v = normalize(i.w - _WorldSpaceCameraPos), n = normalize(i.n);
+                float3 v = normalize(i.w - _WorldSpaceCameraPos), n = normalize(i.n.xyz);
                 if (dot(n, v) > 0.0) n = -n;
                 UNITY_LIGHT_ATTENUATION(shadow, i, i.w);
-                float3 c = litColor(i.c.rgb, n, v, shadow, _Gloss);
+                shadow *= cloudShadow(i.w);
+                if (i.n.w < -0.5) return float4(applyFog(pondColor(i.c.rgb, i.w, i.c.a, shadow), i.w), 1);
+                float3 c = litColor(i.c.rgb, n, v, shadow, _Gloss * i.n.w);
                 c = lerp(c, i.c.rgb * 1.15, i.c.a);
                 c = lerp(c, float3(0.8, 0.95, 1.0), UNITY_ACCESS_INSTANCED_PROP(Props, _Flash) * 0.8);
                 return float4(applyFog(c, i.w), 1);

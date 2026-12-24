@@ -77,20 +77,5 @@ namespace BalloonHero
             r.SetPropertyBlock(Block);
         }
 
-        /// <summary>흰자, 눈동자, 눈썹으로 된 눈 한 쌍. 얼굴 앞쪽은 -z.</summary>
-        public static void Eyes(Transform face, float y, float gap, float size, Color iris, float browTilt, Color brow)
-        {
-            for (int s = -1; s <= 1; s += 2)
-            {
-                float z = -Mathf.Sqrt(Mathf.Max(0.1f, 0.92f - gap * gap - y * y));
-                Solid(face, MeshFactory.Sphere, Color.white, new Vector3(s * gap, y, z), new Vector3(size, size * 1.2f, size * 0.5f), default, 0.7f);
-                Solid(face, MeshFactory.Sphere, iris, new Vector3(s * gap * 0.92f, y - size * 0.1f, z - size * 0.38f), new Vector3(size * 0.52f, size * 0.62f, size * 0.25f));
-                Solid(face, MeshFactory.Sphere, Color.white, new Vector3(s * gap * 0.92f - size * 0.16f, y + size * 0.18f, z - size * 0.6f), Vector3.one * size * 0.15f, default, 1f);
-                if (browTilt != 0f)
-                    Solid(face, MeshFactory.Sphere, brow, new Vector3(s * gap, y + size * 1.05f, z - size * 0.25f),
-                        new Vector3(size * 1.25f, size * 0.3f, size * 0.4f), new Vector3(0f, 0f, s * browTilt));
-            }
-        }
-
     }
 }

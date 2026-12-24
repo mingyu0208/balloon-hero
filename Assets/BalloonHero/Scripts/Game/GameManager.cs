@@ -9,8 +9,8 @@ namespace BalloonHero
     /// </summary>
     public sealed class GameManager : MonoBehaviour
     {
-        const string BestKey = "BalloonHero.Best3D", UnlockKey = "BalloonHero.Unlocked", ChapterKey = "BalloonHero.Chapter", ViewKey = "BalloonHero.FirstPerson";
-        const float ThrowRange = 11.5f, AimCone = 32f;
+        const string BestKey = "BalloonHero.Best3D", ClearedKey = "BalloonHero.Cleared", OldUnlockKey = "BalloonHero.Unlocked", ChapterKey = "BalloonHero.Chapter", ViewKey = "BalloonHero.FirstPerson", NameKey = "BalloonHero.Name";
+        const float ThrowRange = 11.5f, BoxRange = 7.5f, AimCone = 32f;
 
         readonly RunModel model = new RunModel();
         readonly List<Villain> targets = new List<Villain>();
@@ -18,6 +18,8 @@ namespace BalloonHero
         Arena arena;
         Hero hero;
         Droplets droplets;
+        Crates crates;
+        TitleCast cast;
         SplashFx fx;
         CameraRig rig;
         PostEffects post;
@@ -25,7 +27,8 @@ namespace BalloonHero
         TimeDirector time;
         GameUI ui;
         SkillCaster skills;
-        float demoSpawn, demoThrow, danger, ice, popSound;
+        float danger, ice, popSound;
+        bool startAfterName;
         bool wasLocked;
 
         public RunModel Model => model;
@@ -33,11 +36,15 @@ namespace BalloonHero
         public Hero Hero => hero;
         public Droplets Droplets => droplets;
         public CameraRig Rig => rig;
+        public Crates Crates => crates;
         public int Best { get; private set; }
         /// <summary>지금까지 열린 단계.</summary>
-        public int Unlocked { get; private set; }
+        int cleared;     // 깬 단계를 비트로 모은 값
+        public bool IsCleared(int chapter) => (cleared >> (chapter - 1) & 1) != 0;
         /// <summary>제목 화면에서 고른 단계.</summary>
         public int Selected { get; private set; }
+        /// <summary>플레이어가 정한 이름. 아직 안 정했으면 빈 글자. 이 기기에만 저장한다.</summary>
+        public string HeroName { get; private set; }
 
         void Awake()
         {
@@ -49,9 +56,11 @@ namespace BalloonHero
                 LimitResolution();
             }
             GameQuality.Apply();
+            HeroName = PlayerPrefs.GetString(NameKey, "");
             Best = PlayerPrefs.GetInt(BestKey, 0);
-            Unlocked = Mathf.Clamp(PlayerPrefs.GetInt(UnlockKey, 1), 1, LevelConfig.Chapters);
-            Selected = Mathf.Clamp(PlayerPrefs.GetInt(ChapterKey, Unlocked), 1, Unlocked);
+            // 예전에는 차례로 열렸으므로 열린 단계 앞까지는 깬 것이다
+            cleared = PlayerPrefs.GetInt(ClearedKey, (1 << Mathf.Clamp(PlayerPrefs.GetInt(OldUnlockKey, 1), 1, LevelConfig.Chapters) - 1) - 1);
+            Selected = Mathf.Clamp(PlayerPrefs.GetInt(ChapterKey, 1), 1, LevelConfig.Chapters);
 
             var cam = Camera.main;
             if (cam == null)
@@ -81,16 +90,22 @@ namespace BalloonHero
             arena.SpikeDown += OnSpikeDown;
             arena.SpikeThrown += s => { if (!Quiet) sound.Play("miss", 0.4f, 0.7f, 0.06f, Pan(s.Position)); };
             arena.HeroTouched += OnHeroTouched;
-            skills = NewChild<SkillCaster>("Skills");
-            skills.Init(model, arena, hero, rig);
-            skills.Cast += OnSkillCast;
             fx = NewChild<SplashFx>("Effects");
             fx.Init();
+            crates = NewChild<Crates>("Crates");
+            crates.Init(world);
+            crates.Opened += OnBoxOpened;
+            crates.Taken += OnItemTaken;
+            arena.HitsBox = b => crates.Touches(b.Position, b.HitRadius);
+            cast = NewChild<TitleCast>("Title Cast");
+            skills = NewChild<SkillCaster>("Skills");
+            skills.Init(model, arena, hero, rig, fx);
+            skills.Cast += OnSkillCast;
             ui = NewChild<GameUI>("UI");
             ui.Init(this, sound, cam);
             model.ChapterStarted += OnChapterStarted;
             model.StateChanged += OnStateChanged;
-            world.SetChapter(Selected);
+            EnterChapter(Selected);
             Restart();
             ui.Show(RunState.Title);
         }
@@ -113,8 +128,20 @@ namespace BalloonHero
         }
 
         // ---- 버튼에서 부르는 명령 ----
+        /// <summary>첫 화면의 시작 버튼. 이름을 아직 안 정했으면 먼저 묻는다.</summary>
+        public void Play() { if (HeroName.Length == 0) AskName(true); else StartGame(); }
+        public void AskName(bool thenStart) { startAfterName = thenStart; ui.AskName(HeroName); }
+        public void SetName(string text)
+        {
+            HeroName = BossTalk.Clean(text, UiFactory.Knows);
+            PlayerPrefs.SetString(NameKey, HeroName);
+            PlayerPrefs.Save();
+            if (startAfterName && model.State == RunState.Title) StartGame();
+            startAfterName = false;
+        }
+
         public void StartGame() => model.StartChapter(Selected);
-        public void NextChapter() { SelectChapter(1); StartGame(); }
+        public void NextChapter() { SelectChapter(Selected + 1); StartGame(); }
         public void Resume() => model.Resume();
         public void Pause() => model.Pause();
         public void ToTitle() => model.ToTitle();
@@ -122,14 +149,25 @@ namespace BalloonHero
         public void Choose(int index)
         {
             if (!ui.CardsOpen) return;     // 카드가 보이기 전에 잘못 눌리지 않게 한다
-            if (model.Choose(index)) sound.Play("gold", 0.6f, 1.1f, 0f);
+            if (index < 0 || index >= model.Choices.Count) return;
+            SkillChoice pick = model.Choices[index];
+            if (!model.Choose(index)) return;
+            sound.Play("gold", 0.6f, 1.1f, 0f);
+            if (pick.Id == SkillId.Heal || !Skills.Awake(pick.Level)) return;
+            // 각성: 크게 알리고 둘레의 악당을 물기둥으로 밀어낸다
+            ui.Banner("각성!  " + Skills.AwakeName(pick.Id), UiFactory.Gold);
+            sound.Play("win", 0.8f, 1.3f, 0f);
+            rig.Shake(0.6f);
+            fx.Burst(hero.Position, 1f, new Color(1f, 0.85f, 0.35f), 90, 9f);
+            skills.StartWave(hero.Position, 6f, 2.2f);
         }
 
-        public void SelectChapter(int step)
+        /// <summary>어느 단계든 마음대로 고른다.</summary>
+        public void SelectChapter(int chapter)
         {
-            Selected = Mathf.Clamp(Selected + step, 1, Unlocked);
+            Selected = Mathf.Clamp(chapter, 1, LevelConfig.Chapters);
             PlayerPrefs.SetInt(ChapterKey, Selected);
-            world.SetChapter(Selected);
+            EnterChapter(Selected);
             Restart();
         }
 
@@ -140,23 +178,26 @@ namespace BalloonHero
             sound.Play("click", 0.5f, 1.3f);
         }
 
+        void EnterChapter(int chapter) { world.SetChapter(chapter); Villain.UseChapter(chapter); }
+
         void Restart()
         {
             time.ResetAll();
             arena.Clear();
             skills.ResetAll();
             droplets.Clear();
+            crates.Clear();
+            cast.Clear();
             fx.Clear();
             hero.ResetTo(world.PushOut(new Vector3(0f, 0.7f, 0f), 1.5f));
             rig.ResetView();
             ice = 0f;
-            demoSpawn = demoThrow = 0.5f;
         }
 
         void OnChapterStarted()
         {
             Selected = model.Chapter;
-            world.SetChapter(model.Chapter);
+            EnterChapter(model.Chapter);
             Restart();
             ui.Banner(model.Chapter + "단계  " + Theme.Of(model.Chapter).Name, Color.white);
             sound.Play("start", 0.7f, 1f, 0f);
@@ -175,11 +216,8 @@ namespace BalloonHero
                 for (int i = arena.Villains.Count - 1; i >= 0; i--) arena.Remove(arena.Villains[i], (arena.Villains[i].Position - hero.Position).normalized);
                 arena.ClearSpikes();
                 skills.ResetAll();
-                if (model.Chapter == Unlocked && Unlocked < LevelConfig.Chapters)
-                {
-                    Unlocked++;
-                    PlayerPrefs.SetInt(UnlockKey, Unlocked);
-                }
+                cleared |= 1 << (model.Chapter - 1);
+                PlayerPrefs.SetInt(ClearedKey, cleared);
             }
             if (s == RunState.Lost) { skills.Hide(); sound.Play("lose", 0.9f, 1f, 0f); }
             if (s == RunState.Won || s == RunState.Lost)
@@ -209,14 +247,12 @@ namespace BalloonHero
                 else if (model.State == RunState.Paused) Resume();
                 else if (model.State == RunState.Title && Application.platform == RuntimePlatform.Android) Application.Quit();
             }
-            // 아이폰 웹에서는 화면 방향을 고정할 수 없다. 세로로 돌리면 멈추고, 웹 페이지가 돌려 달라고 안내한다.
-            if (Application.isMobilePlatform && Screen.height > Screen.width) model.Pause();
             float dt = Time.deltaTime, real = Time.unscaledDeltaTime;
             model.Tick(dt);
 
             RunState now = model.State;
             if (now == RunState.Playing) Play(dt);
-            else if (now == RunState.Title) Demo(dt);
+            else if (now == RunState.Title) cast.Step(hero, rig, world, dt);
             else if (now == RunState.Picking) { int key = GameInput.PickKey; if (key >= 0) Choose(key); }
             else if (now != RunState.Paused)
             {
@@ -250,7 +286,8 @@ namespace BalloonHero
                 if (kind == VillainKind.Boss)
                 {
                     v.Final = model.IsMaxLevel;
-                    ui.Banner(v.Final ? "마지막 대장이다!" : "악당 대장이다!", UiFactory.Red);
+                    if (v.Final) ui.Talk(VillainShape.NameOf(model.Chapter, kind), BossTalk.Hello(model.Chapter, HeroName));
+                    else ui.Banner("대장 등장  " + VillainShape.NameOf(model.Chapter, kind), UiFactory.Red);
                     sound.Play("bomb", 0.8f, 0.7f, 0f);
                     rig.Shake(0.5f);
                 }
@@ -262,6 +299,9 @@ namespace BalloonHero
             // 휴대폰에서는 옆으로 걸으면 카메라도 천천히 따라 돈다
             if (GameInput.TouchMode && !GameInput.Swiping) rig.Turn(new Vector2(stick.x * (rig.FirstPerson ? 75f : 42f) * dt, 0f));
             hero.Step(rig.ToWorld(stick), Skills.MoveSpeed(model.LevelOf(SkillId.Boots)), world, dt);
+            if (GameInput.Bomb) UseBomb();
+            if (model.State != RunState.Playing) return;
+            crates.Step(hero.Position, hero.Velocity, dt);
             AutoThrow();
             skills.Step(dt);
             if (model.State == RunState.Playing) arena.Step(dt);
@@ -278,8 +318,14 @@ namespace BalloonHero
                 targets.RemoveAll(v => Off(v) > AimCone);
                 targets.Sort((a, b) => Off(a).CompareTo(Off(b)));
             }
-            if (targets.Count == 0 || !model.TryThrow()) return;
-            Throw(Skills.ThrowCount(model.LevelOf(SkillId.Multi)), model.LevelOf(SkillId.Big), 0.3f);
+            bool box = crates.Near(hero.Position, BoxRange, out var boxAt);
+            if (targets.Count == 0 && !box || !model.TryThrow()) return;
+            if (targets.Count > 0) Throw(Skills.ThrowCount(model.LevelOf(SkillId.Multi)), model.LevelOf(SkillId.Big), 0.3f);
+            // 지나가는 길의 상자에는 한 발을 더 던진다
+            if (!box) return;
+            if (targets.Count == 0) { hero.ThrowPose(boxAt); sound.Play("miss", 0.3f, 1.35f); }
+            Vector3 from = rig.FirstPerson ? rig.Muzzle : hero.HandPosition;
+            arena.Throw(from, boxAt, model.Damage, Skills.SplashRadius(0), 1f);
         }
 
         float Off(Villain v) => Vector3.Angle(rig.Forward, v.Position - rig.Eye);
@@ -296,23 +342,12 @@ namespace BalloonHero
                 Vector3 to = v.Position + v.Velocity * (v.Frozen ? 0f : (v.Position - from).magnitude / WaterBalloon.Speed) - from;
                 int round = i / targets.Count;
                 to = Quaternion.Euler(0f, round * 11f * (i % 2 == 0 ? 1f : -1f), 0f) * to;
-                arena.Throw(from, from + to, model.Damage, Skills.SplashRadius(big), 1f + 0.16f * big);
+                var b = arena.Throw(from, from + to, model.Damage, Skills.SplashRadius(big), 1f + 0.16f * big);
+                b.Splits = i == 0 && Skills.Awake(big);
+                if (Skills.Awake(model.LevelOf(SkillId.Power))) b.Gild();
             }
+            if (Skills.Awake(model.LevelOf(SkillId.Rapid))) fx.Burst(from, 0.12f, new Color(0.75f, 1f, 1f), 5, 6f);
             if (volume > 0f) sound.Play("miss", volume, 1.35f);
-        }
-
-        /// <summary>제목 화면 뒤에서 히어로가 혼자 악당을 상대한다.</summary>
-        void Demo(float dt)
-        {
-            demoSpawn -= dt;
-            if (demoSpawn <= 0f && arena.Villains.Count < 9) { demoSpawn = 1.1f; arena.Spawn((VillainKind)Random.Range(0, 3), 2f, 1); }
-            demoThrow -= dt;
-            arena.Collect(hero.Position, 8f, targets);
-            if (targets.Count > 0 && demoThrow <= 0f) { demoThrow = 0.7f; Throw(1, 0, 0f); }
-            rig.Turn(new Vector2(8f * dt, 0f));
-            hero.Step(rig.ToWorld(new Vector2(-0.5f, -0.35f)), 2.6f, world, dt);
-            arena.Step(dt);
-            droplets.Step(hero.Position, 1.7f, world, dt);
         }
 
         float Pan(Vector3 p)
@@ -345,7 +380,7 @@ namespace BalloonHero
             else
             {
                 arena.Remove(v, push);
-                fx.Splash(pos, v.Radius, Color.Lerp(Villain.MainColor(v.Kind), Color.white, 0.2f), boss ? 3f : 0.6f);
+                fx.Splash(pos, v.Radius, Color.Lerp(VillainShape.MainColor(model.State == RunState.Title ? Selected : model.Chapter, v.Kind), Color.white, 0.2f), boss ? 3f : 0.6f);
                 if (model.State != RunState.Lost) droplets.Burst(pos, RunModel.Drops(v.Kind));
             }
             if (Quiet) return;
@@ -356,6 +391,7 @@ namespace BalloonHero
             {
                 rig.Shake(1f);
                 time.HitStop(0.12f);
+                if (v.Final) ui.Talk(VillainShape.NameOf(model.Chapter, v.Kind), BossTalk.Goodbye(model.Chapter, HeroName));
                 sound.Play("gold", 0.8f, 1f, 0f);
                 ui.FloatText(pos + Vector3.up * v.Radius, model.Lives < RunModel.MaxLives ? "대장 처치!  목숨 +1" : "대장 처치!", UiFactory.Gold);
             }
@@ -365,12 +401,59 @@ namespace BalloonHero
 
         void OnSplashed(WaterBalloon b, int hits)
         {
+            crates.Splash(b.Position, b.Splash);
             Vector3 p = b.Position;
             bool meteor = !b.Thrown && !b.Homing;
             fx.Splash(p, Mathf.Max(WaterBalloon.Radius * 1.4f, b.Splash * 0.5f), b.WaterTint, meteor ? 0.9f : 0.4f);
             if (Quiet) return;
+            if (b.Splits)
+                for (int i = 0; i < 3; i++)
+                {
+                    Vector3 d = Quaternion.Euler(0f, i * 120f + Random.Range(0f, 90f), 0f) * Vector3.forward;
+                    arena.Throw(p + Vector3.up * 0.5f, p + d * 2.6f, b.Damage, b.Splash * 0.6f, 1.1f);
+                }
+            if (meteor && Skills.Awake(model.LevelOf(SkillId.Meteor))) skills.StartWave(p, 4.5f, 1.5f);
             if (meteor) rig.Shake(0.22f);
             sound.Play("splash", meteor ? 0.6f : 0.26f, meteor ? 0.8f : 1.15f, 0.15f, Pan(p));
+        }
+
+        void OnBoxOpened(Vector3 p)
+        {
+            fx.Burst(p, 0.4f, new Color(0.85f, 0.58f, 0.30f), 26, 6f);
+            sound.Play("pop", 0.7f, 0.7f, 0.05f, Pan(p));
+            ItemKind item = model.OpenBox();
+            if (item == ItemKind.Drops) droplets.Burst(p, 6); else crates.Drop(item, new Vector3(p.x, 0.5f, p.z));
+        }
+
+        void OnItemTaken(ItemKind item, Vector3 p)
+        {
+            bool got = model.PickUp(item);
+            Vector3 over = hero.Position + Vector3.up + (rig.FirstPerson ? rig.Forward * 3f : Vector3.zero);
+            sound.Play("gold", 0.7f, 1.25f, 0f);
+            fx.Burst(p, 0.4f, new Color(1f, 0.92f, 0.55f), 24, 5f);
+            if (!got) ui.FloatText(over, "가득 참!  +500점", UiFactory.Gold);
+            else if (item == ItemKind.Magnet) { droplets.PullAll(); ui.FloatText(over, "자석!", UiFactory.Gold); }
+            else if (item == ItemKind.Bomb) ui.FloatText(over, "폭탄 +1", UiFactory.Gold);
+            else ui.FloatText(over, "목숨 +1", UiFactory.Red);
+        }
+
+        /// <summary>화면에 보이는 악당을 모두 쓰러뜨린다. 대장은 한 번에 죽지 않고 최대 체력의 절반을 잃는다.</summary>
+        public void UseBomb()
+        {
+            if (!model.UseBomb()) return;
+            ui.Flash(new Color(0.75f, 0.95f, 1f, 0.85f));
+            sound.Play("bomb", 1f, 0.8f, 0f);
+            rig.Shake(1f);
+            time.HitStop(0.08f);
+            skills.StartWave(hero.Position, 13f, 3.2f);
+            fx.Burst(hero.Position, 1f, new Color(0.6f, 0.9f, 1f), 120, 14f);
+            arena.ClearSpikes();
+            foreach (var v in new List<Villain>(arena.Villains))
+            {
+                // 마지막 대장이 쓰러지면 나머지는 이미 치워져 있다
+                if (model.State != RunState.Playing) return;
+                if (v.Alive && rig.Sees(v.Position)) OnVillainHit(v, v.Kind == VillainKind.Boss ? (v.MaxHp + 1) / 2 : v.Hp, false);
+            }
         }
 
         void OnSpikeDown(Spike s) => fx.Splash(s.Position, Spike.Radius, new Color(1f, 0.55f, 0.35f), 0.3f);
@@ -385,6 +468,7 @@ namespace BalloonHero
             if (result == HurtResult.Blocked)
             {
                 arena.Blast(hero.Position, 4f, 12f);
+                if (Skills.Awake(model.LevelOf(SkillId.Shield))) skills.StartWave(hero.Position, 7.5f, 2.1f);
                 sound.Play("splash", 0.9f, 0.8f);
                 rig.Shake(0.3f);
                 fx.Splash(hero.Position, Hero.Radius * 1.6f, new Color(0.5f, 0.9f, 1f), 1f);

@@ -17,6 +17,7 @@ namespace BalloonHero
         Transform ground, sky;
         Material groundMat, skyMat, props;
         Light sun;
+        Ambience ambience;
         Vector2Int center = new Vector2Int(int.MinValue, 0);
         int chapter;
 
@@ -36,6 +37,8 @@ namespace BalloonHero
             sun.shadows = GameQuality.Phone ? LightShadows.Hard : LightShadows.Soft;
             sun.shadowBias = 0.04f;
             sun.shadowNormalBias = 0.3f;
+            ambience = Parts.Pivot("Ambience", transform, Vector3.zero).gameObject.AddComponent<Ambience>();
+            ambience.Init();
             for (int i = 0; i < (2 * Reach + 1) * (2 * Reach + 1); i++)
             {
                 var r = Parts.Add(transform, MeshFactory.Quad, props, Vector3.zero, Vector3.one);
@@ -62,6 +65,8 @@ namespace BalloonHero
             Shader.SetGlobalVector("_SkyCol", t.Sky);
             Shader.SetGlobalVector("_GndCol", t.Shade);
             Shader.SetGlobalVector("_FogCol", t.Fog);
+            Shader.SetGlobalFloat("_CloudShade", 0.42f * t.Clouds);
+            ambience.SetTheme(t);
             Shader.SetGlobalVector("_FogRange", new Vector4(t.FogEnd * 0.35f, t.FogEnd, 0f, 0f));
             groundMat.SetColor("_A", t.GroundA); groundMat.SetColor("_B", t.GroundB); groundMat.SetColor("_Line", t.Line);
             groundMat.SetFloat("_Tile", t.Tile); groundMat.SetFloat("_Crack", t.Crack); groundMat.SetFloat("_Ripple", t.Ripple); groundMat.SetFloat("_Sparkle", t.Sparkle);
@@ -79,6 +84,7 @@ namespace BalloonHero
         {
             ground.position = new Vector3(hero.x, 0f, hero.z);
             sky.position = camera;
+            ambience.Follow(hero, Time.deltaTime);
             var at = CellOf(hero);
             if (at == center) return;
             center = at;

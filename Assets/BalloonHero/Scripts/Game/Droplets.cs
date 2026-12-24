@@ -50,6 +50,12 @@ namespace BalloonHero
             drops[last] = e;
         }
 
+        // 자석: 깔려 있는 물방울을 모두 끌어온다
+        public void PullAll()
+        {
+            for (int i = 0; i < drops.Count; i++) { var d = drops[i]; d.Pulled = true; drops[i] = d; }
+        }
+
         /// <summary>가장 가까운 물방울 위치. 없으면 from을 그대로 준다.</summary>
         public Vector3 Nearest(Vector3 from)
         {
@@ -80,9 +86,9 @@ namespace BalloonHero
                 bool gone = flat > Forget;
                 if (d.Pulled)
                 {
-                    d.Velocity = Vector3.MoveTowards(d.Velocity, to.normalized * 17f, 70f * dt);
+                    d.Velocity = Vector3.MoveTowards(d.Velocity, to.normalized * Mathf.Max(17f, flat * 2.2f), 90f * dt);
                     d.At += d.Velocity * dt;
-                    if (to.magnitude < 0.75f || d.Age > 30f && flat < 1f) { drunk += d.Value; gone = true; }
+                    if (to.magnitude < Mathf.Max(0.75f, d.Velocity.magnitude * dt) || d.Age > 30f && flat < 1f) { drunk += d.Value; gone = true; }
                 }
                 else if (!d.Wild && d.At.y + d.Velocity.y * dt > 0.3f || d.Velocity.y > 0f)
                 {

@@ -26,19 +26,22 @@ namespace BalloonHero
         {
             if (chapter < 1 || chapter > Chapters) throw new ArgumentOutOfRangeException(nameof(chapter));
             if (level < 1 || level > MaxLevel) throw new ArgumentOutOfRangeException(nameof(level));
-            int c = chapter - 1, s = level - 1;
+            int s = level - 1;
+            bool first = chapter == 1;
+            float c = first ? 0f : 1.8f + 0.8f * (chapter - 1);     // 1단계는 쉽고 짧게, 2단계부터 확 어려워진다
             float late = s / (MaxLevel - 1f);       // 0(레벨 1)에서 1(레벨 25)까지
             HasBoss = level % BossEvery == 0;
             IsFinal = level == MaxLevel;
             SpawnInterval = Math.Max(0.24f, 1.15f - 0.034f * s - 0.02f * c);
-            MaxAlive = Math.Min(60, 14 + (int)(1.4f * s) + c / 2);
+            MaxAlive = Math.Min(60, 14 + (int)(1.4f * s) + (int)(c / 2f));
             Speed = Math.Min(4.4f, 2.2f + 0.035f * s + 0.045f * c);
-            RunnerChance = c == 0 && level < 3 ? 0f : Math.Min(0.30f, 0.12f + 0.01f * (s + c * 0.5f));
-            FlyerChance = c == 0 && level < 2 ? 0f : Math.Min(0.26f, 0.12f + 0.01f * (s + c * 0.5f));
-            ThrowerChance = c == 0 && level < 5 ? 0f : Math.Min(0.16f, 0.05f + 0.006f * (s + c * 0.5f));
+            RunnerChance = first && level < 3 ? 0f : Math.Min(0.30f, 0.12f + 0.01f * (s + c * 0.5f));
+            FlyerChance = first && level < 2 ? 0f : Math.Min(0.26f, 0.12f + 0.01f * (s + c * 0.5f));
+            ThrowerChance = first && level < 5 ? 0f : Math.Min(0.16f, 0.05f + 0.006f * (s + c * 0.5f));
             hp = 1 + (int)(Math.Pow(late, 1.5) * (7f + 1.2f * c));
             BossHp = (int)((14f + 1.6f * s + 0.3f * s * s) * (1f + 0.12f * c * late) * (IsFinal ? 1.6f : 1f));
-            XpNeed = 6 + (int)(2.2f * s);
+            if (first) BossHp = BossHp * 6 / 10;
+            XpNeed = first ? 5 + s : 6 + (int)(2.2f * s);
         }
 
         public int HpOf(VillainKind kind)
@@ -62,6 +65,9 @@ namespace BalloonHero
         }
     }
 
+    /// <summary>상자에서 나오는 것.</summary>
+    public enum ItemKind { Drops, Magnet, Bomb, Heart }
+
     /// <summary>
     /// 게임 규칙의 유일한 주인. 유니티에 의존하지 않으므로 에디터 없이도 테스트할 수 있다.
     /// 상태는 이 클래스의 메서드로만 바뀐다.
@@ -70,6 +76,8 @@ namespace BalloonHero
     {
         public const int MaxLives = 3;
         public const int ChoiceCount = 3;
+        public const int MaxOwned = 8;               // 서로 다른 스킬은 여기까지. 그 뒤로는 업그레이드만 나온다
+        public const int MaxBombs = 3;
         public const float SafeSeconds = 2f;         // 맞은 뒤 무적 시간
         public const float SafeAfterPick = 0.8f;     // 카드를 고르고 다시 움직일 때까지 봐주는 시간
 
@@ -90,6 +98,8 @@ namespace BalloonHero
         public int Lives { get; private set; } = MaxLives;
         public int Score { get; private set; }
         public int Kills { get; private set; }
+        /// <summary>가지고 있는 폭탄 수. 새 단계를 시작하면 없어진다.</summary>
+        public int Bombs { get; private set; }
         public float Seconds { get; private set; }
         public float SafeLeft { get; private set; }
         public float ShieldLeft { get; private set; }   // 방패가 다시 생기기까지 남은 시간
@@ -113,7 +123,7 @@ namespace BalloonHero
             Chapter = chapter;
             Level = 1;
             Config = first;
-            Xp = Score = Kills = bossesDue = 0;
+            Xp = Score = Kills = Bombs = bossesDue = 0;
             Seconds = SafeLeft = ShieldLeft = throwLeft = 0f;
             spawnLeft = 1f;
             Lives = MaxLives;
@@ -216,6 +226,34 @@ namespace BalloonHero
             return true;
         }
 
+        /// <summary>상자를 터뜨렸을 때 나올 것. 하트는 목숨이 닳았을 때만 나온다.</summary>
+        public ItemKind OpenBox()
+        {
+            double r = random.NextDouble();
+            if (r < 0.15) return ItemKind.Magnet;
+            if (r < 0.28) return ItemKind.Bomb;
+            if (r < 0.46 && Lives < MaxLives) return ItemKind.Heart;
+            return ItemKind.Drops;
+        }
+
+        /// <summary>폭탄이나 하트를 주웠다. 가득 차 있으면 점수로 바꾸고 false.</summary>
+        public bool PickUp(ItemKind item)
+        {
+            if (State != RunState.Playing) return false;
+            if (item == ItemKind.Bomb && Bombs < MaxBombs) { Bombs++; return true; }
+            if (item == ItemKind.Heart && Lives < MaxLives) { Lives++; return true; }
+            if (item == ItemKind.Magnet) return true;
+            Score += 500;
+            return false;
+        }
+
+        public bool UseBomb()
+        {
+            if (State != RunState.Playing || Bombs == 0) return false;
+            Bombs--;
+            return true;
+        }
+
         public static int Points(VillainKind kind)
         {
             switch (kind)
@@ -257,7 +295,7 @@ namespace BalloonHero
             bool armed = owned.Exists(Skills.Attacks);
             var pool = new List<SkillId>();
             foreach (var id in Skills.All)
-                if (LevelOf(id) < Skills.MaxLevel && (armed || Skills.Attacks(id))) pool.Add(id);   // 첫 카드는 공격 스킬만
+                if (LevelOf(id) < Skills.MaxLevel && Skills.UnlockedAt(id) <= Chapter && (LevelOf(id) > 0 || owned.Count < MaxOwned) && (armed || Skills.Attacks(id))) pool.Add(id);   // 첫 카드는 공격 스킬만
             if (Lives < MaxLives && armed) pool.Add(SkillId.Heal);
             while (choices.Count < ChoiceCount && pool.Count > 0)
             {
@@ -272,7 +310,7 @@ namespace BalloonHero
             }
         }
 
-        double Weight(SkillId id) => LevelOf(id) > 0 ? 1.8 : 1.0;
+        double Weight(SkillId id) => LevelOf(id) > 0 ? 2.2 : Chapter > 1 && Skills.UnlockedAt(id) == Chapter ? 3.0 : 1.0;     // 이 단계의 새 스킬은 자주 보여 준다
 
         void Set(RunState s)
         {

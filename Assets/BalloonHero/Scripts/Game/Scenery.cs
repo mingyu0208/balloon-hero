@@ -12,6 +12,7 @@ namespace BalloonHero
         public struct Block { public Vector2 At; public float Radius, Height; public bool Wide => Radius > 1f; }
 
         public readonly List<Block> Blocks = new List<Block>();
+        readonly List<Block> ponds = new List<Block>();     // 지나갈 수는 있지만 물건을 놓지 않는 자리
         readonly Kit k = new Kit();
         readonly System.Random r;
 
@@ -22,6 +23,7 @@ namespace BalloonHero
             var s = new Scenery(seed);
             theme.Build(s);
             blocks = s.Blocks;
+            s.k.Grounding(0.8f, 0.62f);
             return s.k.Bake(theme.Name + seed);
         }
 
@@ -39,6 +41,7 @@ namespace BalloonHero
                 at = new Vector3(R(-1f, 1f), 0f, R(-1f, 1f)) * (Size * 0.5f - radius - 0.4f);
                 bool ok = true;
                 foreach (var b in Blocks) if ((b.At - new Vector2(at.x, at.z)).magnitude < b.Radius + radius + gap) { ok = false; break; }
+                foreach (var b in ponds) if ((b.At - new Vector2(at.x, at.z)).magnitude < b.Radius * 1.25f + radius) { ok = false; break; }
                 if (!ok) continue;
                 Blocks.Add(new Block { At = new Vector2(at.x, at.z), Radius = radius, Height = height });
                 return true;
@@ -53,11 +56,12 @@ namespace BalloonHero
             {
                 Vector3 p = Anywhere();
                 Color c = Color.Lerp(C(hexA), C(hexB), R(0f, 1f));
+                if (InPond(p, 0.95f)) continue;
                 for (int j = 0; j < 4; j++)
                 {
                     float a = R(0f, 6.28f), h = height * R(0.6f, 1.2f);
                     Vector3 side = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * 0.05f, lean = new Vector3(R(-1f, 1f), 0f, R(-1f, 1f)) * h * 0.4f, q = p + new Vector3(R(-.14f, .14f), 0f, R(-.14f, .14f));
-                    k.Tri(q - side, q + side, q + lean + Vector3.up * h, c, Kit.Leaf);
+                    k.Blade(q, side, q + lean + Vector3.up * h, c * 0.55f, c * 1.18f);
                 }
             }
         }
@@ -74,6 +78,42 @@ namespace BalloonHero
                 for (int j = 0; j < 5; j++) { float a = j * 1.2566f; k.Ball(top + new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * 0.075f, new Vector3(0.06f, 0.03f, 0.06f), c, Kit.Leaf, 0.15f, 3); }
                 k.Ball(top + Vector3.up * 0.02f, 0.045f, C(0xFFD84A), Kit.Leaf, 0.2f, 3);
             }
+        }
+
+        bool InPond(Vector3 p, float scale)
+        {
+            foreach (var b in ponds) if ((b.At - new Vector2(p.x, p.z)).magnitude < b.Radius * scale) return true;
+            return false;
+        }
+
+        /// <summary>물가에 돌과 갈대가 있는 연못. chance는 이 칸에 생길 확률.</summary>
+        void Pond(float chance, float size, int deep, int shallow, int bank, int stone, int reed, bool lily = false)
+        {
+            if (R(0f, 1f) > chance) return;
+            float w = size * R(0.8f, 1.2f), room = Size * 0.5f - w * 1.4f;
+            var p = new Vector3(R(-room, room), 0f, R(-room, room));
+            ponds.Add(new Block { At = new Vector2(p.x, p.z), Radius = w });
+            k.Pond(p, w, r, C(deep), C(shallow), C(bank));
+            for (int i = 0; i < 11; i++)
+            {
+                float a = R(0f, 6.28f);
+                k.Rock(p + new Vector3(Mathf.Cos(a), 0.02f, Mathf.Sin(a)) * w * R(1.05f, 1.22f), new Vector3(R(.7f, 1.4f), R(.5f, .9f), R(.7f, 1.4f)) * R(0.12f, 0.26f), Vary(stone), r, 4);
+            }
+            if (reed != 0)
+                for (int i = 0; i < 26; i++)
+                {
+                    float a = R(0f, 1.6f) + (i % 2) * 3f, h = R(0.5f, 1.0f);
+                    Vector3 q = p + new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * w * R(0.86f, 1.08f);
+                    k.Blade(q, new Vector3(R(-1f, 1f), 0f, R(-1f, 1f)).normalized * 0.035f, q + new Vector3(R(-.2f, .2f), h, R(-.2f, .2f)), C(reed) * 0.55f, C(reed) * 1.2f);
+                }
+            if (lily)
+                for (int i = 0; i < 5; i++)
+                {
+                    float a = R(0f, 6.28f), s = R(0.16f, 0.28f);
+                    Vector3 q = p + new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * w * R(0.2f, 0.7f) + Vector3.up * 0.04f;
+                    k.Post(q, s, s * 0.92f, 0.02f, Vary(0x3F9A46), 11);
+                    if (i % 2 == 0) for (int j = 0; j < 6; j++) { float b = j * 1.047f; k.Ball(q + new Vector3(Mathf.Cos(b) * 0.06f, 0.07f, Mathf.Sin(b) * 0.06f), new Vector3(0.045f, 0.06f, 0.045f), C(0xFFB0D0), Kit.Still, 0.2f, 3); }
+                }
         }
 
         void Pebbles(int count, int hex, float size)
@@ -95,14 +135,18 @@ namespace BalloonHero
         void Tree(Vector3 p, float s, int trunk, int leafA, int leafB)
         {
             k.Post(p, 0.24f * s, 0.15f * s, 1.7f * s, Vary(trunk), 7);
-            Color c = Color.Lerp(C(leafA), C(leafB), R(0f, 1f));
-            k.Rock(p + Vector3.up * 2.4f * s, new Vector3(1.2f, 1f, 1.2f) * s, c, r, 7, 0.14f, 0f, Kit.Leaf);
-            for (int i = 0; i < 5; i++)
+            // 뿌리와 가지
+            for (int i = 0; i < 4; i++) { float a = i * 1.57f + R(-.4f, .4f); Vector3 d = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)); k.Tube(new[] { p + d * 0.16f * s + Vector3.up * 0.34f * s, p + d * 0.32f * s + Vector3.up * 0.09f * s, p + d * 0.62f * s - Vector3.up * 0.04f }, 0.11f * s, 0.04f * s, C(trunk), C(trunk), 6, 2); }
+            Color c = Color.Lerp(C(leafA), C(leafB), R(0f, 1f)), low = Color.Lerp(c, C(0x123A3A), 0.55f), high = Color.Lerp(c, C(0xF4F08A), 0.30f);
+            Vector3 heart = p + Vector3.up * 2.2f * s;
+            void Clump(Vector3 at, Vector3 size, int leaves) => k.Puff(p + at * s, size * s, r, heart, low, high, p.y + 1.3f * s, p.y + 3.7f * s, 7, leaves, 0.24f * s);
+            Clump(new Vector3(0f, 2.4f, 0f), new Vector3(1.15f, 0.95f, 1.15f), 26);
+            for (int i = 0; i < 6; i++)
             {
-                float a = i * 1.2566f + R(-.3f, .3f), q = R(0.5f, 0.72f) * s;
-                k.Rock(p + new Vector3(Mathf.Cos(a) * 0.85f * s, (2.15f + R(-.2f, .5f)) * s, Mathf.Sin(a) * 0.85f * s), Vector3.one * q * 1.06f, c * R(0.88f, 1.12f), r, 6, 0.16f, 0f, Kit.Leaf);
+                float a = i * 1.0472f + R(-.3f, .3f);
+                Clump(new Vector3(Mathf.Cos(a) * 0.92f, 2.1f + R(-.15f, .45f), Mathf.Sin(a) * 0.92f), Vector3.one * R(0.52f, 0.74f), 18);
             }
-            k.Rock(p + Vector3.up * 3.15f * s, Vector3.one * 0.74f * s, c * 1.1f, r, 6, 0.16f, 0f, Kit.Leaf);
+            Clump(new Vector3(R(-.2f, .2f), 3.15f, R(-.2f, .2f)), Vector3.one * 0.78f, 24);
         }
 
         void Pine(Vector3 p, float s, int trunk, int leaf, int snow)
@@ -131,16 +175,18 @@ namespace BalloonHero
         // ---- 단계별 ----
         public void Meadow()
         {
+            Pond(0.5f, 2.1f, 0x14688E, 0x4FB8B0, 0xA89A68, 0x9AA3A0, 0x6FAE48, true);
             for (int i = 0; i < 3; i++) if (Spot(0.45f, 4f, out var p, 3f)) Tree(p, R(0.95f, 1.35f), 0x8A5A34, 0x3F9A3A, 0x7CC244);
             Boulders(1, 0x9AA3A0, 0.6f);
-            for (int i = 0; i < 4; i++) { Vector3 p = Anywhere(); Color c = Vary(0x4FA63E); for (int j = 0; j < 3; j++) k.Rock(p + new Vector3(R(-.4f, .4f), 0.2f, R(-.4f, .4f)), Vector3.one * R(0.3f, 0.45f), c * R(.9f, 1.1f), r, 5, 0.18f, 0f, Kit.Leaf); }
-            Grass(130, 0x4A8E34, 0x8CC64E, 0.3f);
+            for (int i = 0; i < 4; i++) { Vector3 p = Anywhere(); Color c = Vary(0x4FA63E); for (int j = 0; j < 3; j++) k.Puff(p + new Vector3(R(-.4f, .4f), 0.2f, R(-.4f, .4f)), Vector3.one * R(0.32f, 0.48f), r, p, c * 0.5f, Color.Lerp(c, C(0xE8F080), 0.25f), 0f, 0.7f, 5, 16, 0.17f); }
+            Grass(170, 0x4A8E34, 0x8CC64E, 0.3f);
             Flowers(16, 0xFF6F91, 0xFFFFFF, 0xFFC145, 0xB98CFF);
             Pebbles(5, 0xA8AFA8, 0.13f);
         }
 
         public void Beach()
         {
+            Pond(0.7f, 2.7f, 0x0E7FA8, 0x6FE0D0, 0xD8B07C, 0xA88A7A, 0);
             for (int i = 0; i < 2; i++)
             {
                 if (!Spot(0.35f, 5f, out var p, 4f)) continue;
@@ -183,6 +229,7 @@ namespace BalloonHero
 
         public void City()
         {
+            Pond(0.35f, 1.6f, 0x182E70, 0x4668C0, 0x7A86B8, 0x5A6698, 0);
             int n = r.Next(1, 3);
             for (int i = 0; i < n; i++)
             {
@@ -216,6 +263,7 @@ namespace BalloonHero
 
         public void Mushrooms()
         {
+            Pond(0.6f, 2.0f, 0x2A2E8E, 0x4FD8C8, 0x5A6A6A, 0x5A6A8A, 0x5ADAA0, true);
             int[] caps = { 0xE8487A, 0x5A7CF0, 0xF09A3A, 0xA85AE0 };
             for (int i = 0; i < 4; i++)
             {
@@ -239,6 +287,7 @@ namespace BalloonHero
 
         public void Ice()
         {
+            Pond(0.65f, 2.6f, 0x3E8CC8, 0xA8E0F8, 0xF2F8FF, 0xC8DCF0, 0);
             for (int i = 0; i < 3; i++) if (Spot(0.45f, 4f, out var p, 2.6f)) Pine(p, R(0.9f, 1.35f), 0x7A5A4A, 0x3E8488, 0xF6FBFF);
             if (Spot(0.8f, 2.4f, out var q)) Crystal(q, R(0.9f, 1.4f), 0x7CD0F8, 0.3f);
             if (R(0f, 1f) < 0.4f && Spot(0.6f, 1.7f, out var m))
@@ -254,6 +303,7 @@ namespace BalloonHero
 
         public void Desert()
         {
+            Pond(0.3f, 2.2f, 0x147E92, 0x62D0B0, 0xC89458, 0xC89460, 0x7AA850);
             for (int i = 0; i < 2; i++)
             {
                 if (!Spot(0.4f, 2.6f, out var p, 2.4f)) continue;
@@ -283,6 +333,8 @@ namespace BalloonHero
 
         public void Swamp()
         {
+            Pond(1f, 1.9f, 0x23443C, 0x6E9470, 0x4E5238, 0x6A7468, 0x7A8A4A, true);
+            Pond(0.6f, 1.2f, 0x23443C, 0x6E9470, 0x4E5238, 0x6A7468, 0x7A8A4A);
             for (int i = 0; i < 3; i++)
             {
                 if (!Spot(0.4f, 4f, out var p, 2.6f)) continue;
@@ -300,7 +352,6 @@ namespace BalloonHero
                 }
             }
             if (Spot(0.5f, 1.3f, out var t)) { Color c = Vary(0x8A9490); var e = new Vector3(R(-6f, 6f), R(0f, 360f), R(-9f, 9f)); k.Box(t + Vector3.up * 0.55f, new Vector3(0.85f, 1.1f, 0.24f), c, e); k.Ball(t + Quaternion.Euler(e) * Vector3.up * 1.1f, new Vector3(0.42f, 0.3f, 0.13f), c, Kit.Still, 0f, 6); }
-            for (int i = 0; i < 3; i++) { Vector3 p = Anywhere() * 0.8f; k.Post(p + Vector3.up * 0.02f, R(0.9f, 1.7f), 0.01f, 0.012f, C(0x5E8C80), 14); }
             for (int i = 0; i < 8; i++) { Vector3 p = Anywhere(); k.Post(p, 0.02f, 0.015f, 0.9f, C(0x7A8A4A), 3, default, Kit.Leaf).Post(p + Vector3.up * 0.8f, 0.055f, 0.05f, 0.3f, C(0x6A4428), 6, default, Kit.Leaf); }
             Grass(46, 0x4E6A3A, 0x8A9A58, 0.48f);
             for (int i = 0; i < 3; i++) k.Ball(Anywhere() + Vector3.up * R(0.8f, 1.8f), 0.05f, C(0xD8FF8A), Kit.Leaf, 1f, 4);
@@ -326,6 +377,7 @@ namespace BalloonHero
 
         public void Space()
         {
+            Pond(0.4f, 1.8f, 0x3A1E90, 0x5AE0FF, 0x7A74B8, 0x6E6AAE, 0);
             int[] colors = { 0x5AE0FF, 0xFF7AD0, 0xA08AFF };
             for (int i = 0; i < 3; i++) if (Spot(0.7f, 2.4f, out var p, 2.4f)) Crystal(p, R(0.7f, 1.5f), colors[r.Next(3)], 0.55f);
             for (int i = 0; i < 3; i++)
@@ -347,6 +399,7 @@ namespace BalloonHero
 
         public void Castle()
         {
+            Pond(0.35f, 1.8f, 0x4A0A2A, 0xC02850, 0x4A3450, 0x5A4260, 0);
             if (Spot(1.2f, 7f, out var t, 2.6f))
             {
                 float h = R(4f, 7f);

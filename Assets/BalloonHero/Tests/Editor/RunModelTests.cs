@@ -174,6 +174,83 @@ namespace BalloonHero.Tests
         }
 
         [Test]
+        public void NewSkillsOpenOneByOneWithChapters()
+        {
+            for (int c = 2; c <= LevelConfig.Chapters; c++) Assert.AreEqual(1, Skills.All.Count(id => Skills.UnlockedAt(id) == c), c + "단계의 새 스킬");
+            for (int seed = 0; seed < 60; seed++)
+            {
+                int c = 1 + seed % 10;
+                var m = At(25, c, seed);
+                Assert.IsTrue(m.Owned.All(id => Skills.UnlockedAt(id) <= c));
+                Assert.LessOrEqual(m.Owned.Count, RunModel.MaxOwned);
+                Assert.AreEqual(24, Skills.All.Sum(m.LevelOf));
+            }
+        }
+
+        [Test]
+        public void FifthLevelAwakensAndIsStronger()
+        {
+            foreach (var id in Skills.All) Assert.AreNotEqual(Skills.Name(id), Skills.AwakeName(id));
+            Assert.IsFalse(Skills.Awake(4));
+            Assert.IsTrue(Skills.Awake(5));
+            Assert.Greater(Skills.Damage(5) - Skills.Damage(4), 1);
+            Assert.Greater(Skills.ThrowCount(5) - Skills.ThrowCount(4), 1);
+        }
+
+        [Test]
+        public void BombsAreKeptAndUsedOneAtATime()
+        {
+            var m = Playing();
+            Assert.IsFalse(m.UseBomb());
+            for (int i = 0; i < RunModel.MaxBombs; i++) Assert.IsTrue(m.PickUp(ItemKind.Bomb));
+            Assert.IsFalse(m.PickUp(ItemKind.Bomb));
+            Assert.AreEqual(RunModel.MaxBombs, m.Bombs);
+            Assert.IsTrue(m.UseBomb());
+            Assert.AreEqual(RunModel.MaxBombs - 1, m.Bombs);
+            m.StartChapter(2);
+            Assert.AreEqual(0, m.Bombs);
+        }
+
+        [Test]
+        public void BoxesGiveEverythingButHeartsOnlyWhenHurt()
+        {
+            var m = Playing();
+            var full = Enumerable.Range(0, 2000).Select(_ => m.OpenBox()).ToList();
+            Assert.IsFalse(full.Contains(ItemKind.Heart));
+            Assert.IsTrue(full.Contains(ItemKind.Magnet) && full.Contains(ItemKind.Bomb) && full.Contains(ItemKind.Drops));
+            Assert.Greater(full.Count(i => i == ItemKind.Drops), 1000);
+            m.Hurt();
+            Assert.IsTrue(Enumerable.Range(0, 2000).Any(_ => m.OpenBox() == ItemKind.Heart));
+            Assert.IsTrue(m.PickUp(ItemKind.Heart));
+            Assert.AreEqual(3, m.Lives);
+        }
+
+        [Test]
+        public void BossCallsHeroByName()
+        {
+            Assert.AreEqual("민규야", BossTalk.Call("민규"));
+            Assert.AreEqual("철민아", BossTalk.Call("철민"));
+            Assert.AreEqual("Kim", BossTalk.Call("Kim"));
+            for (int c = 1; c <= LevelConfig.Chapters; c++)
+                foreach (var line in new[] { BossTalk.Hello(c, "하늘"), BossTalk.Goodbye(c, "하늘") })
+                {
+                    StringAssert.Contains("하늘", line);
+                    StringAssert.DoesNotContain("{", line);
+                }
+            Assert.AreEqual(LevelConfig.Chapters, Enumerable.Range(1, 10).Select(c => BossTalk.Hello(c, "하늘")).Distinct().Count());
+        }
+
+        [Test]
+        public void NamesAreCleaned()
+        {
+            Assert.AreEqual(BossTalk.DefaultName, BossTalk.Clean("  ", _ => true));
+            Assert.AreEqual(BossTalk.DefaultName, BossTalk.Clean(null, _ => true));
+            Assert.AreEqual("b하늘b", BossTalk.Clean(" <b>하늘</b>", c => c != '/'));
+            Assert.AreEqual(BossTalk.MaxName, BossTalk.Clean("가나다라마바사아자차", _ => true).Length);
+            Assert.AreEqual("민규", BossTalk.Clean("민\u0001규", _ => true));
+        }
+
+        [Test]
         public void PauseStopsEverything()
         {
             var m = Playing();

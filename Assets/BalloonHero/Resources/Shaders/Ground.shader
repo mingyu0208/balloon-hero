@@ -45,9 +45,13 @@ Shader "BalloonHero/Ground"
                 float dist = length(i.w - _WorldSpaceCameraPos), near = saturate(1.0 - dist / 26.0);
                 float big = vnoise(float3(p * 0.09, 1.0)), mid = vnoise(float3(p * 0.55, 2.0));
                 float3 c = lerp(_A.rgb, _B.rgb, smoothstep(-0.35, 0.45, big + 0.4 * mid));
-                c *= 1.0 + 0.12 * near * vnoise(float3(p * 4.5, 3.0));
-
-                float3 n = float3(0, 1, 0);
+                // 흙이 드러난 자리와 잔무늬
+                float patch = smoothstep(0.30, 0.62, vnoise(float3(p * 0.21, 21.0)) + 0.35 * mid);
+                c = lerp(c, lerp(_A.rgb, float3(0.52, 0.42, 0.30) * (0.5 + _A.rgb), 0.55), patch * 0.55 * (1.0 - _Tile));
+                float2 g = p * 3.1;
+                float a = vnoise(float3(g, 3.0)), ax = vnoise(float3(g + float2(0.18, 0), 3.0)), ay = vnoise(float3(g + float2(0, 0.18), 3.0));
+                c *= 1.0 + near * (0.10 * a + 0.12 * vnoise(float3(p * 9.0, 6.0)));
+                float3 n = normalize(float3(-(ax - a) * 1.1 * near, 1, -(ay - a) * 1.1 * near));
                 float wave = sin(p.x * 3.2 + p.y * 1.1 + mid * 3.0);
                 n = normalize(n + float3(wave * 0.12 * _Ripple * near, 0, 0));
                 c *= 1.0 + 0.07 * wave * _Ripple * near;
@@ -61,6 +65,7 @@ Shader "BalloonHero/Ground"
 
                 float3 v = normalize(i.w - _WorldSpaceCameraPos);
                 UNITY_LIGHT_ATTENUATION(shadow, i, i.w);
+                shadow *= cloudShadow(i.w);
                 float3 o = litColor(c, n, v, shadow, 0.0);
 
                 float vein = abs(vnoise(float3(p * 0.33, 7.0)) + 0.35 * mid);
